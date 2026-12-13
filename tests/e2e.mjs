@@ -76,6 +76,7 @@ await setDoc(doc(dad.db, 'users', dad.uid), { role: 'parent', name: 'Yossi Weiss
 await setDoc(doc(dad.db, 'parents', dad.uid), { name: 'Yossi Weiss', phone: '718 555 0200', email: 'dad@test.com', address: '1400 52nd St', neighborhood: 'Boro Park' });
 const s1 = await addDoc(collection(dad.db, 'sitters'), { parentId: dad.uid, firstName: 'Chaya', age: 16, phone: '(718) 555-0142', channel: 'text', maxWalkMinutes: 15, minRateCents: 1200, days: [0,1,2,3,4,5,6], status: 'pending', parentalConsent: true });
 const s2 = await addDoc(collection(dad.db, 'sitters'), { parentId: dad.uid, firstName: 'Esty', age: 14, phone: '718-555-0143', channel: 'call', maxWalkMinutes: 10, minRateCents: 2500, days: [0,1,2,3,4,5,6], status: 'pending', parentalConsent: true });
+await denied(addDoc(collection(dad.db, 'sitters'), { parentId: dad.uid, firstName: 'Too Young', age: 13, phone: '7185550144', channel: 'text', maxWalkMinutes: 10, minRateCents: 1000, days: [1], status: 'pending', parentalConsent: true }), 'girls under 14 cannot sign up');
 await denied(updateDoc(doc(dad.db, 'sitters', s1.id), { status: 'approved' }), 'father cannot approve his own daughter');
 await denied(getDoc(doc(dad.db, 'families', fam.uid)), 'father cannot read family details');
 const other = await client('other@test.com');

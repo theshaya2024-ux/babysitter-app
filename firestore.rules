@@ -54,7 +54,7 @@ service cloud.firestore {
     // The girls. Signed up by their father; only the admin can approve or block.
     match /sitters/{id} {
       function validSitter(d) {
-        return str(d.firstName, 40) && d.age is int && d.age >= 12 && d.age <= 25
+        return str(d.firstName, 40) && d.age is int && d.age >= 14 && d.age <= 25
           && str(d.phone, 30) && d.channel in ['text', 'call', 'app']
           && d.maxWalkMinutes in [5, 10, 15, 20, 30]
           && d.minRateCents is int && d.minRateCents >= 0 && d.minRateCents <= 5000

@@ -72,7 +72,7 @@ export default function Daughter() {
     <Screen>
       <H1>{id ? firstName || 'Daughter' : first ? 'Add your first daughter' : 'Add a daughter'}</H1>
       <Field label="Her first name" value={firstName} onChangeText={setFirstName} />
-      <Stepper label="Age" value={age} onChange={setAge} min={12} max={25} />
+      <Stepper label="Age" value={age} onChange={setAge} min={14} max={25} />
       <Choice<Channel> label="How should she get job alerts?" value={channel} onChange={setChannel} options={[
         { value: 'text', label: 'Text message' }, { value: 'call', label: 'Phone call' }, { value: 'app', label: 'App (smartphone)' },
       ]} />

@@ -48,7 +48,7 @@ export function Field({ label, hint, ...props }: TextInputProps & { label: strin
   return (
     <View style={s.field}>
       <Text style={s.label}>{label}</Text>
-      <TextInput placeholderTextColor={colors.muted} style={s.input} {...props} />
+      <TextInput accessibilityLabel={label} placeholderTextColor={colors.muted} style={s.input} {...props} />
       {hint ? <Text style={s.hint}>{hint}</Text> : null}
     </View>
   );

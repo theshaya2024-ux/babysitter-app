@@ -4,9 +4,10 @@
  * controlled by firestore.rules and storage.rules, not by hiding the keys.
  */
 import { getApp, getApps, initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
-import { getFunctions } from 'firebase/functions';
-import { getStorage } from 'firebase/storage';
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
+import { connectStorageEmulator, getStorage } from 'firebase/storage';
+import { connectAuthEmulator } from 'firebase/auth';
 
 import { createAuth } from './auth-init';
 
@@ -31,3 +32,11 @@ export const db = getFirestore(app);
 export const storage = getStorage(app);
 /** Must match the region in functions/src/index.ts. */
 export const functions = getFunctions(app, 'us-east4');
+
+// For testing on this computer: EXPO_PUBLIC_USE_EMULATORS=1 talks to `firebase emulators:start`.
+if (process.env.EXPO_PUBLIC_USE_EMULATORS === '1') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+}

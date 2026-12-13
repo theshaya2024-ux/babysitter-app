@@ -30,13 +30,29 @@ export function walkingMinutes(a: LatLng, b: LatLng): number {
  * (no Google Maps key yet). Add more as the service grows.
  */
 export const NEIGHBORHOODS: Record<string, LatLng> = {
+  // Brooklyn
   "Boro Park": { lat: 40.6339, lng: -73.9927 },
   Williamsburg: { lat: 40.7038, lng: -73.9573 },
   Flatbush: { lat: 40.6215, lng: -73.9586 },
-  "Kensington": { lat: 40.6395, lng: -73.9752 },
-  "Midwood": { lat: 40.6204, lng: -73.9599 },
+  Kensington: { lat: 40.6395, lng: -73.9752 },
+  Midwood: { lat: 40.6204, lng: -73.9599 },
   "Crown Heights": { lat: 40.6681, lng: -73.9448 },
+  // Staten Island
+  "Staten Island": { lat: 40.6046, lng: -74.1393 },
+  // Five Towns (Long Island)
+  "Five Towns": { lat: 40.6226, lng: -73.7265 },
+  // Monsey area (Rockland County)
   Monsey: { lat: 41.1112, lng: -74.0685 },
+  Pomona: { lat: 41.167, lng: -74.0429 },
+  "Spring Valley": { lat: 41.1132, lng: -74.0438 },
+  "New Square": { lat: 41.1395, lng: -74.0293 },
+  "Wesley Hills": { lat: 41.159, lng: -74.0699 },
+  Airmont: { lat: 41.1009, lng: -74.1159 },
+  // New Jersey
   Lakewood: { lat: 40.0821, lng: -74.2097 },
+  Jackson: { lat: 40.0985, lng: -74.3577 },
+  "Toms River": { lat: 39.9537, lng: -74.1979 },
+  Howell: { lat: 40.1784, lng: -74.1937 },
+  Linden: { lat: 40.622, lng: -74.2446 },
 };
 export const NEIGHBORHOOD_NAMES = Object.keys(NEIGHBORHOODS);

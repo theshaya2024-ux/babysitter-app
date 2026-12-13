@@ -63,7 +63,7 @@ export const OFFER_OPTIONS: Outbound["replyOptions"] = [
 
 export function confirmedMessage(j: JobSummary, familyName: string, address: string): string {
   return (
-    `${BRAND}: The job is yours! ${familyName}, ${address}. ${j.dateLabel} at ${j.startLabel}, ${hoursLabel(j.hours)}. ` +
+    `${BRAND}: The job is yours! ${familyName}, ${address}. ${j.dateLabel.charAt(0).toUpperCase()}${j.dateLabel.slice(1)} at ${j.startLabel}, ${hoursLabel(j.hours)}. ` +
     `Reply 2 when you arrive. Your father was told too.`
   );
 }
