@@ -10,6 +10,8 @@ service cloud.firestore {
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
     function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
     function str(v, max) { return v is string && v.size() <= max; }
+    function newKeysOnly(keys) { return request.resource.data.keys().hasOnly(keys); }
+    function myRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
 
     // Admin list: create the doc admins/<your user id> by hand in the Firebase console.
     match /admins/{uid} {
@@ -20,8 +22,9 @@ service cloud.firestore {
     // A user's role: "family" or "parent".
     match /users/{uid} {
       allow read: if isMe(uid) || isAdmin();
-      allow create: if isMe(uid) && request.resource.data.role in ['family', 'parent', 'sitter'];
-      allow update: if isMe(uid) && onlyChanges(['name', 'phone', 'pushTokens'])
+      allow create: if isMe(uid) && request.resource.data.role in ['family', 'parent', 'sitter']
+        && newKeysOnly(['role', 'name', 'phone', 'createdAt']) && str(request.resource.data.name, 80);
+      allow update: if isMe(uid) && onlyChanges(['name', 'phone', 'pushTokens']) && str(request.resource.data.name, 80)
         && (!('pushTokens' in request.resource.data) || (request.resource.data.pushTokens is list && request.resource.data.pushTokens.size() <= 10));
     }
 
@@ -29,14 +32,14 @@ service cloud.firestore {
     match /families/{uid} {
       function familyFields() { return ['husbandName', 'wifeName', 'familyName', 'phone', 'email', 'address', 'neighborhood', 'idsUploaded', 'status', 'updatedAt']; }
       function validFamily(d) {
-        return str(d.husbandName, 80) && str(d.wifeName, 80) && str(d.phone, 30) && str(d.address, 200) && str(d.neighborhood, 60);
+        return str(d.husbandName, 80) && str(d.wifeName, 80) && str(d.phone, 30) && str(d.address, 200) && str(d.neighborhood, 60)
+          && str(d.get('familyName', ''), 80) && str(d.get('email', ''), 200);
       }
       allow read: if isMe(uid) || isAdmin();
-      allow create: if isMe(uid) && validFamily(request.resource.data)
+      allow create: if isMe(uid) && myRole() == 'family' && validFamily(request.resource.data)
+        && newKeysOnly(familyFields().concat(['freeBookingsUsed']))
         && request.resource.data.status in ['incomplete', 'pending']
-        && request.resource.data.freeBookingsUsed == 0
-        && !('location' in request.resource.data) && !('reviewNote' in request.resource.data)
-        && !('card' in request.resource.data) && !('stripeCustomerId' in request.resource.data);
+        && request.resource.data.freeBookingsUsed == 0;
       // The family may only move itself from "incomplete"/"rejected" to "pending" (asking for a check).
       allow update: if isMe(uid) && validFamily(request.resource.data) && onlyChanges(familyFields())
         && (request.resource.data.status == resource.data.status
@@ -55,9 +58,12 @@ service cloud.firestore {
     // The girls' fathers. A babysitter 18 or older has this account for herself.
     match /parents/{uid} {
       allow read: if isMe(uid) || isAdmin();
-      allow create: if isMe(uid) && str(request.resource.data.name, 80) && str(request.resource.data.phone, 30)
-        && str(request.resource.data.address, 200) && !('location' in request.resource.data) && !('payouts' in request.resource.data);
-      allow update: if isMe(uid) && onlyChanges(['name', 'phone', 'email', 'address', 'neighborhood', 'updatedAt']);
+      function validParent(d) {
+        return str(d.name, 80) && str(d.phone, 30) && str(d.address, 200) && str(d.get('neighborhood', ''), 60) && str(d.get('email', ''), 200);
+      }
+      allow create: if isMe(uid) && myRole() in ['parent', 'sitter'] && validParent(request.resource.data)
+        && newKeysOnly(['name', 'phone', 'email', 'address', 'neighborhood', 'updatedAt']);
+      allow update: if isMe(uid) && validParent(request.resource.data) && onlyChanges(['name', 'phone', 'email', 'address', 'neighborhood', 'updatedAt']);
     }
 
     // The girls. Signed up by their father; only the admin can approve or block.
@@ -67,9 +73,10 @@ service cloud.firestore {
           && str(d.phone, 30) && d.channel in ['text', 'call', 'app']
           && d.maxWalkMinutes in [5, 10, 15, 20, 30]
           && d.minRateCents is int && d.minRateCents >= 0 && d.minRateCents <= 5000
-          && d.days is list && d.days.size() <= 7;
+          && d.days is list && d.days.size() <= 7 && str(d.get('notes', ''), 500);
       }
-      allow read: if (signedIn() && resource.data.parentId == request.auth.uid) || isAdmin();
+      // Before a babysitter 18+ has a card, she may look it up under her own id (it just comes back empty).
+      allow read: if (signedIn() && (resource == null ? id == request.auth.uid : resource.data.parentId == request.auth.uid)) || isAdmin();
       // A babysitter 18+ signs herself up ("selfManaged"); only she can, and only if she is 18 or older.
       function selfOk(d) {
         return d.get('selfManaged', false) == false
@@ -78,8 +85,12 @@ service cloud.firestore {
       }
       allow create: if signedIn() && request.resource.data.parentId == request.auth.uid
         && exists(/databases/$(database)/documents/parents/$(request.auth.uid)) && selfOk(request.resource.data)
+        // a babysitter 18+ has exactly one card, saved under her own user id
+        && (request.resource.data.get('selfManaged', false) == false || id == request.auth.uid)
+        && newKeysOnly(['parentId', 'firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status',
+                        'parentalConsent', 'selfManaged', 'idUploaded', 'notes', 'createdAt', 'updatedAt'])
         && validSitter(request.resource.data) && request.resource.data.status == 'pending'
-        && request.resource.data.parentalConsent == true && !('location' in request.resource.data);
+        && request.resource.data.parentalConsent == true;
       // The father can edit her settings and pause/unpause her, but not approve her.
       allow update: if signedIn() && resource.data.parentId == request.auth.uid && validSitter(request.resource.data)
         && onlyChanges(['firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status', 'notes', 'updatedAt'])

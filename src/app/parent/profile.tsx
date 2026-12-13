@@ -3,9 +3,9 @@ import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firest
 import { useEffect, useState } from 'react';
 
 import { db } from '@/lib/firebase';
-import { NEIGHBORHOOD_NAMES } from '@/lib/format';
+import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Choice, ErrorText, Field, Loading, P, Screen } from '@/ui/kit';
+import { Button, ErrorText, Field, Loading, P, Screen, Select } from '@/ui/kit';
 
 /** The father's details. His address is used to work out how far his daughters walk. */
 export default function ParentProfile() {
@@ -49,7 +49,7 @@ export default function ParentProfile() {
       <Field label="Your full name" value={name} onChangeText={setName} />
       <Field label="Your phone (for updates)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" />
       <Field label="Home address" hint="Used to find jobs within walking distance. Families never see it." value={address} onChangeText={setAddress} />
-      <Choice label="Neighborhood" value={neighborhood} onChange={setNeighborhood} options={NEIGHBORHOOD_NAMES.map((n) => ({ value: n, label: n }))} />
+      <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
       <ErrorText text={error} />
       <Button title={exists ? 'Save' : 'Next: add a daughter'} onPress={save} busy={busy} />
     </Screen>

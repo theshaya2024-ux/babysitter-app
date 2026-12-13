@@ -1,8 +1,8 @@
 /** Building blocks used on every screen of the public app. */
 import { router } from 'expo-router';
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import {
-  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, TextStyle, View, ViewStyle,
+  ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, TextStyle, View, ViewStyle,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -100,6 +100,55 @@ export function Choice<T extends string | number>({ label, options, value, onCha
     <View style={s.field}>
       {label ? <Text style={s.label}>{label}</Text> : null}
       {wrap ? <View style={s.chips}>{chips}</View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipsRow}>{chips}</ScrollView>}
+    </View>
+  );
+}
+
+/** One box with the chosen value; tap it to pick from a list that opens on top (grouped, with headings). */
+export function Select({ label, value, onChange, groups, placeholder = 'Choose…' }: {
+  label: string; value: string | null; onChange: (v: string) => void;
+  groups: { title?: string; options: string[] }[]; placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={s.field}>
+      <Text style={s.label}>{label}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value ?? placeholder}`} accessibilityHint="Opens a list"
+        onPress={() => setOpen(true)} style={({ pressed }) => [s.input, s.select, pressed && s.btnPressed]}>
+        <Text style={[s.selectText, !value && s.muted]} numberOfLines={1}>{value ?? placeholder}</Text>
+        <Text style={s.selectArrow}>▾</Text>
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <Pressable style={s.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Close the list">
+          <Pressable style={[s.listBox, { marginBottom: insets.bottom }]} onPress={() => {}} accessibilityViewIsModal>
+            <View style={s.listHead}>
+              <Text style={s.h2}>{label}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setOpen(false)} hitSlop={10} style={s.listClose}>
+                <Text style={s.listCloseText}>✕</Text>
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={s.listBody}>
+              {groups.map((g, gi) => (
+                <View key={g.title ?? gi}>
+                  {g.title ? <Text style={s.listGroup}>{g.title}</Text> : null}
+                  {g.options.map((o) => {
+                    const on = o === value;
+                    return (
+                      <Pressable key={o} accessibilityRole="button" accessibilityState={{ selected: on }}
+                        onPress={() => { onChange(o); setOpen(false); }}
+                        style={({ pressed }) => [s.listItem, on && s.listItemOn, pressed && !on && s.listItemPressed]}>
+                        <Text style={[s.listItemText, on && s.listItemTextOn]}>{o}</Text>
+                        {on ? <Text style={s.listItemTextOn}>✓</Text> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -215,6 +264,21 @@ const s = StyleSheet.create({
   chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { fontSize: 15, fontFamily: fonts.semi, color: colors.text },
   chipTextOn: { color: '#fff' },
+  select: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  selectText: { flex: 1, fontSize: 16, fontFamily: fonts.body, color: colors.text },
+  selectArrow: { fontSize: 16, color: colors.primary, fontFamily: fonts.bold },
+  backdrop: { flex: 1, backgroundColor: 'rgba(22,46,38,0.45)', justifyContent: 'flex-end', alignItems: 'center' },
+  listBox: { width: '100%', maxWidth: maxWidth + 40, maxHeight: '80%', backgroundColor: colors.bg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, overflow: 'hidden' },
+  listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
+  listClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+  listCloseText: { fontSize: 15, color: colors.text, fontFamily: fonts.bold },
+  listBody: { paddingHorizontal: 12, paddingBottom: 24 },
+  listGroup: { fontSize: 13, fontFamily: fonts.bold, color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8, paddingHorizontal: 8, paddingTop: 18, paddingBottom: 6 },
+  listItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 14, borderRadius: radius.md, minHeight: 50 },
+  listItemOn: { backgroundColor: colors.primary },
+  listItemPressed: { backgroundColor: colors.primarySoft },
+  listItemText: { fontSize: 17, fontFamily: fonts.body, color: colors.text },
+  listItemTextOn: { color: '#fff', fontSize: 17, fontFamily: fonts.semi },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   stepBtn: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.panel, borderWidth: 1, borderColor: '#d6cfc1', alignItems: 'center', justifyContent: 'center' },
   stepSign: { fontSize: 22, fontFamily: fonts.semi, color: colors.primary, lineHeight: 26 },

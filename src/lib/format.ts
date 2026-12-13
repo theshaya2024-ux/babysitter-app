@@ -58,3 +58,12 @@ export const JOB_STATUS: Record<string, { text: string; tone: 'ok' | 'lamp' | 'b
   cancelled: { text: 'Cancelled', tone: 'bad' },
   expired: { text: 'Nobody was free', tone: 'bad' },
 };
+
+/** The neighborhoods grouped by area, for the pick-from-a-list box. */
+export const NEIGHBORHOOD_GROUPS: { title: string; options: string[] }[] = [
+  { title: 'Brooklyn', options: ['Boro Park', 'Williamsburg', 'Flatbush', 'Kensington', 'Midwood', 'Crown Heights'] },
+  { title: 'Staten Island', options: ['Staten Island'] },
+  { title: 'Five Towns', options: ['Five Towns'] },
+  { title: 'Monsey area', options: ['Monsey', 'Pomona', 'Spring Valley', 'New Square', 'Wesley Hills', 'Airmont'] },
+  { title: 'New Jersey', options: ['Lakewood', 'Jackson', 'Toms River', 'Howell', 'Linden'] },
+];

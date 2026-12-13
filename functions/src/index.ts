@@ -55,6 +55,23 @@ function requireAuth(req: CallableRequest): string {
   if (!req.auth) throw new HttpsError("unauthenticated", "Please sign in first.");
   return req.auth.uid;
 }
+/**
+ * Simple limit on how often one person (or phone) may do something, so nobody can flood
+ * the app with bookings, texts or card pages. Throws "Too many tries" when over the limit.
+ */
+async function rateLimit(who: string, action: string, max: number, windowMs: number): Promise<void> {
+  const ref = db.doc(`rateLimits/${action}_${who.replace(/[^\w+-]/g, "_")}`);
+  const ok = await db.runTransaction(async (tx) => {
+    const d = (await tx.get(ref)).data();
+    const now = Date.now();
+    const fresh = !d || now - d.start > windowMs;
+    const count = fresh ? 1 : d.count + 1;
+    tx.set(ref, { start: fresh ? now : d.start, count, expireAt: Timestamp.fromMillis(now + windowMs + 864e5) });
+    return count <= max;
+  });
+  if (!ok) throw new HttpsError("resource-exhausted", "Too many tries. Please wait a little and try again.");
+}
+
 async function requireAdmin(req: CallableRequest): Promise<string> {
   const uid = requireAuth(req);
   if (!(await isAdmin(uid))) throw new HttpsError("permission-denied", "Admins only.");
@@ -92,6 +109,11 @@ function queue(tx: Transaction | null, msg: Omit<gw.Outbound, "id" | "createdAt"
   const data = { ...msg, id: ref.id, createdAt: new Date().toISOString(), status: "queued", attempts: 0 };
   return tx ? tx.set(ref, data) : ref.set(data);
 }
+
+/** "1 minute", "5 minutes". */
+const walkText = (m: number) => `${m} minute${m === 1 ? "" : "s"}`;
+/** First letter uppercase, for alert text that starts with a word like "tomorrow". */
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * An alert for one person: shown in their app (alerts box) and sent to their phone.
@@ -162,6 +184,7 @@ interface CreateJobInput { date: string; startTime: string; hours: number; kids:
 
 export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "createJob", 20, 3600e3);
   const d = req.data ?? ({} as CreateJobInput);
   if (!isIsoDate(d.date) || !isHhmm(d.startTime)) throw new HttpsError("invalid-argument", "Pick a date and a start time.");
   if (d.date < todayLocal()) throw new HttpsError("invalid-argument", "That date has passed.");
@@ -187,6 +210,9 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
     if (!fam.card?.paymentMethodId || !fam.stripeCustomerId) throw new HttpsError("failed-precondition", "Add a card first. Nothing is charged until the job is done.");
     return fam;
   };
+
+  const active = await db.collection("jobs").where("familyId", "==", uid).where("status", "in", ["open", "accepted", "arrived"]).count().get();
+  if (active.data().count >= 10) throw new HttpsError("resource-exhausted", "You have 10 bookings waiting. Please finish or cancel some first.");
 
   // 1. Hold the money on the card (only if the job is within 6 days; otherwise we hold it later).
   const fam0 = check((await familyRef.get()).data());
@@ -340,10 +366,10 @@ async function acceptOffer(offerId: string, via: Via, actorParentId?: string): P
     // and the family.
     if (details.familyPhone) {
       queue(tx, { type: "family_update", to: { phone: details.familyPhone, channel: "text" },
-        message: `${gw.BRAND}: Good news! ${offer.sitterName} is coming ${summary.dateLabel} at ${summary.startLabel}. She lives about ${offer.walkMinutes} minutes away.`,
+        message: `${gw.BRAND}: Good news! ${offer.sitterName} is coming ${summary.dateLabel} at ${summary.startLabel}. She lives about ${walkText(offer.walkMinutes)} away.`,
         replyOptions: [], jobCode: job.code });
     }
-    notify(tx, job.familyId, { title: `${offer.sitterName} is coming`, body: `${summary.dateLabel} at ${summary.startLabel}. She lives about ${offer.walkMinutes} minutes away.`, link: `/family/job/${offer.jobId}`, jobId: offer.jobId });
+    notify(tx, job.familyId, { title: `${offer.sitterName} is coming`, body: `${cap(summary.dateLabel)} at ${summary.startLabel}. She lives about ${walkText(offer.walkMinutes)} away.`, link: `/family/job/${offer.jobId}`, jobId: offer.jobId });
     return confirmed;
   });
 }
@@ -379,6 +405,7 @@ async function markArrived(jobId: string, actor: { parentId?: string; familyId?:
 
 export const respondToOffer = onCall(async (req: CallableRequest<{ offerId: string; accept: boolean }>) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "respondToOffer", 60, 3600e3);
   const { offerId, accept } = req.data ?? ({} as { offerId: string; accept: boolean });
   if (typeof offerId !== "string") throw new HttpsError("invalid-argument", "Missing offer.");
   if (accept) {
@@ -392,6 +419,7 @@ export const respondToOffer = onCall(async (req: CallableRequest<{ offerId: stri
 
 export const checkIn = onCall(async (req: CallableRequest<{ jobId: string }>) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "checkIn", 60, 3600e3);
   const message = await markArrived(String(req.data?.jobId ?? ""), { parentId: uid, familyId: uid });
   return { message };
 });
@@ -424,7 +452,7 @@ async function markDone(jobId: string, side: Side, actorId: string): Promise<{ m
   }
   // Let the family know right away.
   if (side !== "family") {
-    await notify(null, job.familyId, { title: `${job.sitterName} says she finished`, body: `Tap here and press "Job done". Or report a problem. If you do nothing, it is finished 12 hours after the end time.`, link: `/family/job/${jobId}`, jobId });
+    await notify(null, job.familyId, { title: `${job.sitterName} says she finished`, body: `Tap here and press “Job done”. Or report a problem. If you do nothing, it is finished 12 hours after the end time.`, link: `/family/job/${jobId}`, jobId });
   }
   if (side !== "family" && details?.familyPhone) {
     await queue(null, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, replyOptions: [], jobCode: job.code,
@@ -516,6 +544,7 @@ function sideOf(job: JobDoc, uid: string): "family" | "parent" | null {
 
 export const confirmDone = onCall(PAY, async (req: CallableRequest<{ jobId: string }>) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "confirmDone", 60, 3600e3);
   const jobId = String(req.data?.jobId ?? "");
   const job = (await db.doc(`jobs/${jobId}`).get()).data() as JobDoc | undefined;
   const side = job && sideOf(job, uid);
@@ -528,6 +557,7 @@ export const completeJob = confirmDone;
 
 export const reportProblem = onCall(async (req: CallableRequest<{ jobId: string; note: string }>) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "reportProblem", 60, 3600e3);
   const ref = db.doc(`jobs/${String(req.data?.jobId ?? "")}`);
   const job = (await ref.get()).data() as JobDoc | undefined;
   const side = job && sideOf(job, uid);
@@ -560,6 +590,7 @@ export const resolveJob = onCall(PAY, async (req: CallableRequest<{ jobId: strin
 // ---------- saving a card (family) and connecting a bank (father) ----------
 export const startCardSetup = onCall(PAY, async (req: CallableRequest<{ testCard?: string }>) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "startCardSetup", 60, 3600e3);
   const ref = db.doc(`families/${uid}`);
   const fam = (await ref.get()).data();
   if (!fam) throw new HttpsError("failed-precondition", "Finish your family sign-up first.");
@@ -584,6 +615,7 @@ async function saveCardFromCheckout(sessionId: string, expectUid?: string) {
 
 export const finishCardSetup = onCall(PAY, async (req: CallableRequest<{ sessionId: string }>) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "finishCardSetup", 60, 3600e3);
   const sessionId = String(req.data?.sessionId ?? "");
   if (!sessionId.startsWith("cs_")) throw new HttpsError("invalid-argument", "Missing card page.");
   await saveCardFromCheckout(sessionId, uid);
@@ -592,6 +624,7 @@ export const finishCardSetup = onCall(PAY, async (req: CallableRequest<{ session
 
 export const startPayoutSetup = onCall(PAY, async (req: CallableRequest) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "startPayoutSetup", 60, 3600e3);
   const ref = db.doc(`parents/${uid}`);
   const parent = (await ref.get()).data();
   if (!parent) throw new HttpsError("failed-precondition", "Finish your sign-up first.");
@@ -604,6 +637,7 @@ export const startPayoutSetup = onCall(PAY, async (req: CallableRequest) => {
 
 export const refreshPayoutStatus = onCall(PAY, async (req: CallableRequest) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "refreshPayoutStatus", 60, 3600e3);
   const parent = (await db.doc(`parents/${uid}`).get()).data();
   const accountId = parent?.payouts?.accountId;
   if (!accountId) return { ready: false };
@@ -643,6 +677,7 @@ export const stripeWebhook = onRequest({ secrets: [STRIPE_KEY, STRIPE_WEBHOOK_SE
 
 export const cancelJob = onCall(PAY, async (req: CallableRequest<{ jobId: string }>) => {
   const uid = requireAuth(req);
+  await rateLimit(uid, "cancelJob", 60, 3600e3);
   const admin = await isAdmin(uid); // the admin app may cancel any job
   const jobRef = db.doc(`jobs/${String(req.data?.jobId ?? "")}`);
   await db.runTransaction(async (tx) => {
@@ -678,7 +713,8 @@ export const gatewayInbound = onRequest({ secrets: [GATEWAY_INBOUND_KEY, STRIPE_
 
   const phone = gw.normalizePhone(req.body?.phone);
   if (!phone) { res.status(400).json({ ok: false, error: "Missing or invalid phone." }); return; }
-  const { action, jobCode } = gw.parseReply(req.body?.text ?? "");
+  try { await rateLimit(phone, "gateway", 40, 600e3); } catch { res.status(429).json({ ok: false, error: "Too many messages." }); return; }
+  const { action, jobCode } = gw.parseReply(String(req.body?.text ?? "").slice(0, 200));
   const reply = (text: string, extra: Record<string, unknown> = {}) => res.json({ ok: true, action, reply: text, ...extra });
 
   try {
@@ -809,14 +845,21 @@ export const devTick = onRequest({ secrets: [STRIPE_KEY] }, async (req, res) => 
 // ---------- admin ----------
 export const reviewFamily = onCall(async (req: CallableRequest<{ familyId: string; approve: boolean; note?: string }>) => {
   await requireAdmin(req);
-  const { familyId, approve, note } = req.data ?? ({} as { familyId: string; approve: boolean });
+  const { familyId, approve } = req.data ?? ({} as { familyId: string; approve: boolean });
+  const note = String(req.data?.note ?? "").slice(0, 300);
+  if (typeof familyId !== "string" || typeof approve !== "boolean") throw new HttpsError("invalid-argument", "Missing family.");
   const ref = db.doc(`families/${familyId}`);
   const fam = (await ref.get()).data();
   if (!fam) throw new HttpsError("not-found", "Family not found.");
-  await ref.update({ status: approve ? "verified" : "rejected", reviewNote: String(note ?? ""), reviewedAt: FieldValue.serverTimestamp() });
+  if (approve) {
+    const bucket = getStorage().bucket();
+    const [[h], [w]] = await Promise.all([bucket.file(`ids/${familyId}/husband.jpg`).exists(), bucket.file(`ids/${familyId}/wife.jpg`).exists()]);
+    if (!h || !w) throw new HttpsError("failed-precondition", "Both ID photos are needed before approving.");
+  }
+  await ref.update({ status: approve ? "verified" : "rejected", reviewNote: note, reviewedAt: FieldValue.serverTimestamp() });
   if (fam.phone) {
     await queue(null, { type: "family_update", to: { phone: fam.phone, channel: "text" }, replyOptions: [],
-      message: approve ? `${gw.BRAND}: You're approved! You can book a babysitter now.` : `${gw.BRAND}: We couldn't approve your sign-up yet. ${note ?? "Please check your ID photos."}` });
+      message: approve ? `${gw.BRAND}: You're approved! You can book a babysitter now.` : `${gw.BRAND}: We couldn't approve your sign-up yet. ${note || "Please check your ID photos."}` });
   }
   return { ok: true };
 });
@@ -824,6 +867,7 @@ export const reviewFamily = onCall(async (req: CallableRequest<{ familyId: strin
 export const reviewSitter = onCall(async (req: CallableRequest<{ sitterId: string; approve: boolean }>) => {
   await requireAdmin(req);
   const { sitterId, approve } = req.data ?? ({} as { sitterId: string; approve: boolean });
+  if (typeof sitterId !== "string" || typeof approve !== "boolean") throw new HttpsError("invalid-argument", "Missing babysitter.");
   const ref = db.doc(`sitters/${sitterId}`);
   const sitter = (await ref.get()).data();
   if (!sitter) throw new HttpsError("not-found", "Babysitter not found.");

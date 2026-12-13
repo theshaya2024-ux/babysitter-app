@@ -55,6 +55,12 @@ await setDoc(doc(fam.db, 'families', fam.uid), { husbandName: 'Moshe Klein', wif
 await denied(updateDoc(doc(fam.db, 'families', fam.uid), { status: 'verified' }), 'family cannot approve itself');
 await denied(updateDoc(doc(fam.db, 'families', fam.uid), { freeBookingsUsed: -5 }), 'family cannot change free bookings');
 const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+await denied(updateDoc(doc(fam.db, 'families', fam.uid), { card: { paymentMethodId: 'pm_x' } }), 'hacker test: family cannot add hidden fields');
+await denied(updateDoc(doc(fam.db, 'users', fam.uid), { role: 'admin' }), 'hacker test: cannot change own role');
+await denied(setDoc(doc(fam.db, 'admins', fam.uid), { name: 'me' }), 'hacker test: cannot make yourself admin');
+await denied(setDoc(doc(fam.db, 'families', 'someone-else'), { husbandName: 'x', wifeName: 'y', phone: '1', address: 'a', neighborhood: 'Boro Park', status: 'pending', freeBookingsUsed: 0 }), 'hacker test: cannot create another person’s family');
+await denied(uploadBytes(ref(fam.st, `ids/someone-else/husband.jpg`), jpg, { contentType: 'image/jpeg' }), 'hacker test: cannot upload into another person’s ID folder');
+await denied(uploadBytes(ref(fam.st, `ids/${fam.uid}/script.html`), jpg, { contentType: 'text/html' }), 'hacker test: only photos can be uploaded');
 await uploadBytes(ref(fam.st, `ids/${fam.uid}/husband.jpg`), jpg, { contentType: 'image/jpeg' });
 await uploadBytes(ref(fam.st, `ids/${fam.uid}/wife.jpg`), jpg, { contentType: 'image/jpeg' });
 ok(true, 'both IDs uploaded');
@@ -65,12 +71,19 @@ await denied(fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 
 
 console.log('2. Admin approves the family');
 const adm = await client('admin@test.com');
+await adb.doc(`admins/${adm.uid}`).set({ name: 'Shaya' });
+{ const nf = await client('noids@test.com');
+  await setDoc(doc(nf.db, 'users', nf.uid), { role: 'family', name: 'No Ids' });
+  await setDoc(doc(nf.db, 'families', nf.uid), { husbandName: 'No Ids', wifeName: 'X', phone: '7185550999', address: '1 St', neighborhood: 'Boro Park', status: 'pending', idsUploaded: { husband: true, wife: true }, freeBookingsUsed: 0 });
+  await denied(adm.call('reviewFamily', { familyId: nf.uid, approve: true }), 'server refuses to approve a family without both ID photos', /Both ID photos/); }
+await adb.doc(`admins/${adm.uid}`).delete();
 await denied(fam.call('reviewFamily', { familyId: fam.uid, approve: true }), 'non-admin cannot approve');
 await adb.doc(`admins/${adm.uid}`).set({ name: 'Shaya' });
 const idBytes = await getBytes(ref(adm.st, `ids/${fam.uid}/husband.jpg`));
 ok(idBytes.byteLength === 4, 'admin can see ID photos');
 await adm.call('reviewFamily', { familyId: fam.uid, approve: true });
 ok((await getDoc(doc(fam.db, 'families', fam.uid))).data().status === 'verified', 'family is verified');
+await denied(uploadBytes(ref(fam.st, `ids/${fam.uid}/husband.jpg`), jpg, { contentType: 'image/jpeg' }), 'after approval an ID photo cannot be swapped');
 
 console.log('3. Fathers sign up daughters');
 const dad = await client('dad@test.com');
@@ -214,12 +227,16 @@ console.log('12. A babysitter 18+ signs herself up, with a photo ID');
 const riv = await client('rivky@test.com');
 await setDoc(doc(riv.db, 'users', riv.uid), { role: 'sitter', name: 'Rivky Gold' });
 await setDoc(doc(riv.db, 'parents', riv.uid), { name: 'Rivky Gold', phone: '718 555 0300', email: 'rivky@test.com', address: '1350 49th St', neighborhood: 'Boro Park' });
+ok(!(await getDoc(doc(riv.db, 'sitters', riv.uid))).exists(), 'before she has a profile, her profile page can load (comes back empty)');
+await denied(getDoc(doc(riv.db, 'sitters', 'not-mine-' + Date.now())), 'hacker test: cannot look up other ids that are not hers');
 const mine = { parentId: riv.uid, selfManaged: true, firstName: 'Rivky', phone: '718 555 0300', channel: 'app', maxWalkMinutes: 15, minRateCents: 1200, days: [0,1,2,3,4,5,6], status: 'pending', parentalConsent: true, idUploaded: true };
 await denied(setDoc(doc(riv.db, 'sitters', riv.uid), { ...mine, age: 17 }), 'under 18 cannot sign herself up');
 await denied(addDoc(collection(dad.db, 'sitters'), { ...mine, parentId: dad.uid, age: 19 }), 'a father cannot mark a daughter as signing up herself');
 await setDoc(doc(riv.db, 'sitters', riv.uid), { ...mine, age: 19 });
 ok(true, '19-year-old signed herself up');
 await denied(updateDoc(doc(riv.db, 'sitters', riv.uid), { age: 16 }), 'she cannot change her age to under 18');
+await denied(addDoc(collection(riv.db, 'sitters'), { ...mine, age: 20 }), 'hacker test: a babysitter 18+ cannot make a second profile');
+await denied(updateDoc(doc(riv.db, 'sitters', riv.uid), { status: 'approved' }), 'hacker test: she cannot approve herself');
 await until(async () => (await adb.doc(`sitters/${riv.uid}`).get()).data().location);
 await denied(adm.call('reviewSitter', { sitterId: riv.uid, approve: true }), 'admin cannot approve her before she sends a photo ID', /photo ID/);
 await uploadBytes(ref(riv.st, `ids/${riv.uid}/self.jpg`), jpg, { contentType: 'image/jpeg' });
@@ -243,6 +260,11 @@ ok(j6d.payment.status === 'captured' && j6d.payout.status === 'waiting_for_bank'
 await riv.call('startPayoutSetup', {});
 ok((await adb.doc(`jobs/${j6.jobId}`).get()).data().payout.status === 'sent', 'connected her own bank: pay sent to her');
 ok((await alertsFor(riv.uid)).some((a) => a.title === 'Pay sent' && /your job/.test(a.body)), 'Rivky alerted: pay sent');
+
+console.log('13. Flood protection');
+{ let blocked = false;
+  for (let i = 0; i < 45 && !blocked; i++) { const r = await gateway({ phone: '7185558888', text: 'hi' }); if (r.status === 429) blocked = true; }
+  ok(blocked, 'one phone number sending too many texts is slowed down'); }
 
 console.log(`\n${pass} passed, ${fail} failed`);
 server.close();

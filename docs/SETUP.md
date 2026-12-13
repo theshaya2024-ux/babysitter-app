@@ -70,10 +70,23 @@ server updates on every booking, so the dashboard stays fast even with many thou
 
 ## Safety settings to switch on in the Firebase console
 
-1. **Firestore → Disaster recovery**: turn on daily backups and point-in-time recovery.
-2. **Firestore → Time-to-live**: add a policy on collection `statsEvents`, field `expireAt` (cleans up old bookkeeping).
-3. **Authentication → Settings**: turn on email enumeration protection.
-4. **App Check** (later, before launch): blocks fake copies of the app from using your database.
+Do these once, before real families sign up. Each one is a switch in the Firebase website (console.firebase.google.com → your project).
+
+1. **Authentication → Settings → Password policy**: require at least 8 characters, and set it to *Require enforcement*. (The app already asks for 8; this makes the server refuse shorter ones too.)
+2. **Authentication → Settings → User actions**: turn on *Email enumeration protection* (hackers can't test which emails have accounts).
+3. **Admin password**: use a long password that you use nowhere else (for example 4 random words). The admin can see ID photos, so this account must be the hardest to break into. *Not yet:* a code from your phone at admin sign-in (two-step sign-in). The admin app needs a small addition first; don't switch on multi-factor in the console before that, or the admin can't sign in.
+4. **Firestore → Time-to-live**: add two policies, both on the field `expireAt`:
+   - collection `statsEvents` (old bookkeeping),
+   - collection `rateLimits` (the flood-protection counters).
+5. **Firestore → Disaster recovery**: turn on daily backups and point-in-time recovery.
+6. **Storage**: nothing to switch on. ID photos are encrypted on Google's disks automatically, and only the admin can open them (see `storage.rules`).
+7. **App Check** (before launch, with the store apps): blocks fake copies of the app from using your database.
+
+Already built in, nothing to do:
+- Everything is sent encrypted (HTTPS). The website forces HTTPS and sends strict security headers (see `firebase.json`).
+- All data is encrypted on Google's servers.
+- Database rules (`firestore.rules`) let each person read and change only their own things. Approving people, charging cards and paying out are done only by the server.
+- Too many tries (bookings, texts, sign-ins) from one person are slowed down or blocked.
 
 ## Payments (Stripe)
 

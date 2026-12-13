@@ -4,16 +4,25 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { useSession } from '@/lib/session';
-import { Button, Loading, Screen } from '@/ui/kit';
+import { Button, Loading, P, Screen } from '@/ui/kit';
 import { colors, fonts } from '@/ui/theme';
 
 /** Welcome page: pick a side, or go straight home if already signed in. */
 export default function Welcome() {
-  const { loading, user, role } = useSession();
+  const { loading, user, role, logOut } = useSession();
   if (loading) return <Screen><Loading /></Screen>;
   if (user && role === 'family') return <Redirect href="/family" />;
   if (user && role === 'parent') return <Redirect href="/parent" />;
   if (user && role === 'sitter') return <Redirect href="/sitter" />;
+  if (user && !role) {
+    // Signed in, but the sign-up didn't finish (for example the connection dropped).
+    return (
+      <Screen title="Almost there">
+        <P>Your account was created but the sign-up didn’t finish. Please sign out and sign up again with a different email, or contact us.</P>
+        <Button title="Sign out" onPress={() => logOut()} />
+      </Screen>
+    );
+  }
 
   // The separate "Babysitter.com Sitters" store app opens on this page instead.
   if (Constants.expoConfig?.extra?.variant === 'sitter') {

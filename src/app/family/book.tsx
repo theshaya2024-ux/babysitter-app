@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { db, functions } from '@/lib/firebase';
 import { APP_FEE_PER_HOUR_CENTS, dollars, FeeMode, nextDays, quote, startTimes } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Card, Choice, ErrorText, Field, MoneyLine, P, Screen, Stepper } from '@/ui/kit';
+import { Button, Card, Choice, ErrorText, Field, Loading, MoneyLine, P, Screen, Stepper } from '@/ui/kit';
 
 /** Booking form. The price shown here is recomputed by the server with the same rules. */
 export default function Book() {
@@ -21,11 +21,17 @@ export default function Book() {
   const [feeMode, setFeeMode] = useState<FeeMode>('on_top');
   const [notes, setNotes] = useState('');
   const [freeUsed, setFreeUsed] = useState(0);
+  const [ready, setReady] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user) getDoc(doc(db, 'families', user.uid)).then((s) => setFreeUsed(s.data()?.freeBookingsUsed ?? 0));
+    if (!user) return;
+    getDoc(doc(db, 'families', user.uid)).then((s) => {
+      const f = s.data();
+      setFreeUsed(f?.freeBookingsUsed ?? 0);
+      setReady(f?.status === 'verified' && Boolean(f?.card));
+    }).catch(() => setReady(false));
   }, [user]);
 
   const q = quote({ rateCents: rate * 100, hours, feeMode, freeBookingsUsed: freeUsed });
@@ -39,6 +45,16 @@ export default function Book() {
       });
       router.replace({ pathname: '/family/job/[id]', params: { id: res.data.jobId } });
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
+
+  if (ready === null) return <Screen title="Book a babysitter"><Loading /></Screen>;
+  if (!ready) {
+    return (
+      <Screen title="Book a babysitter">
+        <Card tone="lamp"><P>Before your first booking, add both IDs and a card, and wait for approval. Your home page shows what’s left.</P></Card>
+        <Button title="Back to my home page" onPress={() => router.replace('/family')} />
+      </Screen>
+    );
   }
 
   return (

@@ -1,12 +1,13 @@
 import { DMSerifDisplay_400Regular } from '@expo-google-fonts/dm-serif-display';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { router, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { firebaseConfigured } from '@/lib/firebase';
-import { SessionProvider } from '@/lib/session';
+import { SessionProvider, useSession } from '@/lib/session';
 import { P, Screen } from '@/ui/kit';
 import { colors } from '@/ui/theme';
 
@@ -14,6 +15,18 @@ const TITLES: Record<string, string> = {
   index: 'Babysitter.com', 'sign-in': 'Sign in', 'sign-up': 'Sign up', 'family/index': 'My family', 'family/profile': 'Family details',
   'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings',
 };
+
+/** Private pages: someone who is not signed in is sent to the welcome page. */
+const PRIVATE = ['family', 'parent', 'sitter'];
+function SignInGuard() {
+  const { loading, user } = useSession();
+  const segments = useSegments();
+  const top = segments[0] as string | undefined;
+  useEffect(() => {
+    if (!loading && !user && top && PRIVATE.includes(top)) router.replace('/');
+  }, [loading, user, top]);
+  return null;
+}
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -34,6 +47,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <SessionProvider>
+        <SignInGuard />
         <StatusBar style="light" />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
           {Object.entries(TITLES).map(([name, title]) => <Stack.Screen key={name} name={name} options={{ title }} />)}

@@ -5,9 +5,9 @@ import { ref, uploadBytes } from 'firebase/storage';
 import { useEffect, useState } from 'react';
 
 import { db, storage } from '@/lib/firebase';
-import { NEIGHBORHOOD_NAMES } from '@/lib/format';
+import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Card, Choice, ErrorText, Field, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
+import { Button, Card, ErrorText, Field, H2, Loading, P, Pill, Row, Screen, Select } from '@/ui/kit';
 
 type Who = 'husband' | 'wife';
 
@@ -101,7 +101,7 @@ export default function FamilyProfile() {
       <Field label="Wife’s full name" value={wifeName} onChangeText={setWife} />
       <Field label="Phone for updates (texts)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" />
       <Field label="Home address" placeholder="1456 52nd St, Brooklyn, NY" value={address} onChangeText={setAddress} editable={!locked} />
-      <Choice label="Neighborhood" value={neighborhood} onChange={setNeighborhood} options={NEIGHBORHOOD_NAMES.map((n) => ({ value: n, label: n }))} />
+      <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
 
       <H2>IDs for the girls’ safety</H2>
       <P muted>A photo of a driver’s license or passport for each of you. Only the Babysitter.com admin sees them. Babysitters only see a “Verified” badge.</P>

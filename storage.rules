@@ -9,9 +9,18 @@ service firebase.storage {
         && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
     }
 
+    // After approval an ID can't be swapped (so what the admin checked stays on file).
+    function notYetApproved(uid, file) {
+      return file == 'self.jpg'
+        ? !firestore.exists(/databases/(default)/documents/sitters/$(uid))
+          || firestore.get(/databases/(default)/documents/sitters/$(uid)).data.status in ['pending', 'blocked']
+        : !firestore.exists(/databases/(default)/documents/families/$(uid))
+          || firestore.get(/databases/(default)/documents/families/$(uid)).data.status != 'verified';
+    }
+
     match /ids/{uid}/{file} {
-      allow write: if request.auth != null && request.auth.uid == uid
-        && file in ['husband.jpg', 'wife.jpg', 'self.jpg']
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && file in ['husband.jpg', 'wife.jpg', 'self.jpg'] && notYetApproved(uid, file)
         && request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
       allow read, delete: if isAdmin();

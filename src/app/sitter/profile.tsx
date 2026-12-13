@@ -6,9 +6,9 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { db, storage } from '@/lib/firebase';
-import { NEIGHBORHOOD_NAMES, WEEKDAYS } from '@/lib/format';
+import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES, WEEKDAYS } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Pill, Row, Screen, Stepper } from '@/ui/kit';
+import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Pill, Row, Screen, Select, Stepper } from '@/ui/kit';
 import { colors, fonts } from '@/ui/theme';
 
 type Channel = 'text' | 'call' | 'app';
@@ -41,9 +41,10 @@ export default function SitterProfile() {
 
   useEffect(() => {
     if (!user) return;
-    Promise.all([getDoc(doc(db, 'parents', user.uid)), getDoc(doc(db, 'sitters', user.uid)), getDoc(doc(db, 'users', user.uid))]).then(([p, s, u]) => {
-      const pd = p.data(); const sd = s.data();
-      setName(sd?.fullName ?? pd?.name ?? u.data()?.name ?? '');
+    // Each part loads on its own, so one missing part never blanks the whole form.
+    const read = (col: string) => getDoc(doc(db, col, user.uid)).then((d) => d.data()).catch(() => undefined);
+    Promise.all([read('parents'), read('sitters'), read('users')]).then(([pd, sd, ud]) => {
+      setName(pd?.name ?? ud?.name ?? '');
       if (pd) { setPhone(pd.phone ?? ''); setAddress(pd.address ?? ''); setNeighborhood(pd.neighborhood ?? NEIGHBORHOOD_NAMES[0]); }
       if (sd) {
         setExists(true); setAgree(true); setStatus(sd.status); setAge(sd.age); setChannel(sd.channel); setMaxWalk(sd.maxWalkMinutes);
@@ -99,7 +100,7 @@ export default function SitterProfile() {
         { value: 'app', label: 'In the app' }, { value: 'text', label: 'Text message' }, { value: 'call', label: 'Phone call' },
       ]} />
       <Field label="Home address" hint="Used to find jobs within walking distance. Families never see it." value={address} onChangeText={setAddress} />
-      <Choice label="Neighborhood" value={neighborhood} onChange={setNeighborhood} options={NEIGHBORHOOD_NAMES.map((n) => ({ value: n, label: n }))} />
+      <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
       <Choice<number> label="How far will you walk?" value={maxWalk} onChange={setMaxWalk} options={[5, 10, 15, 20, 30].map((m) => ({ value: m, label: `${m} min` }))} />
       <Stepper label="Lowest pay you’ll take" value={minRate} onChange={setMinRate} min={0} max={50} format={(v) => `$${v}/h`} />
       <MultiChoice label="Days you can babysit" options={WEEKDAYS} value={days} onChange={setDays} />

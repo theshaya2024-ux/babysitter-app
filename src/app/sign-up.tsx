@@ -4,9 +4,9 @@ import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useState } from 'react';
 
 import { auth, db } from '@/lib/firebase';
-import { NEIGHBORHOOD_NAMES } from '@/lib/format';
+import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, Role, useSession } from '@/lib/session';
-import { Button, Choice, ErrorText, Field, H2, P, Screen } from '@/ui/kit';
+import { Button, Choice, ErrorText, Field, H2, P, Screen, Select } from '@/ui/kit';
 
 /**
  * Create an account. Everyone gives their name(s), phone and address here.
@@ -70,14 +70,14 @@ export default function SignUp() {
       <Field label="Phone number" hint="We text updates here." value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" />
       <Field label="Home address" placeholder="1456 52nd St, Brooklyn, NY" hint={family ? 'Only the babysitter who takes your job sees it.' : 'Used to find jobs within walking distance. Families never see it.'}
         value={address} onChangeText={setAddress} autoComplete="street-address" />
-      <Choice label="Neighborhood" value={neighborhood} onChange={setNeighborhood} options={NEIGHBORHOOD_NAMES.map((n) => ({ value: n, label: n }))} />
+      <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
 
       <H2>Sign-in details</H2>
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
-      <Field label="Password" hint="At least 6 characters" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
+      <Field label="Password" hint="At least 8 characters" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
       {family && <P muted>You can look around right away. Before your first booking you’ll add both IDs (husband and wife) and a card.</P>}
       <ErrorText text={error} />
-      <Button title="Create account" onPress={go} busy={busy} disabled={!email || password.length < 6} />
+      <Button title="Create account" onPress={go} busy={busy} disabled={!email || password.length < 8} />
       <P muted>By signing up you agree to the terms of use and privacy policy.</P>
     </Screen>
   );
