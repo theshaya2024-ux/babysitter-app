@@ -13,6 +13,7 @@ import { c } from '@/ui/theme';
 type Filter = 'all' | 'open' | 'accepted' | 'completed' | 'cancelled' | 'expired';
 interface Job {
   id: string; familyName: string; date: string; startTime: string; hours: number; kids: number; neighborhood: string; status: string;
+  payment?: { status: string; error?: string }; payout?: { status: string }; problem?: { note: string; by: string; resolved?: string } | null;
   sitterName?: string; parentId?: string; familyTotalCents: number; feeTotalCents: number; sitterTotalCents: number; isFreeBooking?: boolean; offersSent?: number; code: string;
 }
 
@@ -80,6 +81,8 @@ function JobRow({ j, open, onToggle }: { j: Job; open: boolean; onToggle: () => 
               {more.notes ? <Txt><Txt bold>Notes:</Txt> {more.notes}</Txt> : null}
               <Txt><Txt bold>Girl:</Txt> {j.sitterName ?? 'not taken yet'}{more.father ? ` · father ${more.father}, ${more.fatherPhone}` : ''}</Txt>
               <Txt muted size={14}>Job number {j.code} · girl gets {dollars(j.sitterTotalCents)}</Txt>
+              <Txt><Txt bold>Card:</Txt> {PAY[j.payment?.status ?? ''] ?? j.payment?.status ?? '—'}{j.payout ? ` · father’s pay: ${j.payout.status === 'sent' ? 'sent' : 'waiting for him to connect his bank'}` : ''}</Txt>
+              {j.problem ? <Txt color={c.bad}><Txt bold color={c.bad}>Problem ({j.problem.by}):</Txt> {j.problem.note}</Txt> : null}
             </>
           )}
           <ErrorText text={error} />
@@ -95,3 +98,8 @@ function JobRow({ j, open, onToggle }: { j: Job; open: boolean; onToggle: () => 
     </View>
   );
 }
+
+const PAY: Record<string, string> = {
+  scheduled: 'hold placed 6 days before', held: 'money held', hold_failed: 'card declined', capturing: 'charging',
+  captured: 'charged', capture_failed: 'charge failed', released: 'hold released, nothing charged',
+};

@@ -10,7 +10,8 @@ import { connectStorageEmulator, getStorage, ref, uploadBytes, getBytes } from '
 
 const require = createRequire(new URL('../functions/package.json', import.meta.url));
 const adminApp = require('firebase-admin/app');
-const { getFirestore: adminFirestore } = require('firebase-admin/firestore');
+const adminFs = require('firebase-admin/firestore');
+const { getFirestore: adminFirestore } = adminFs;
 const PROJECT = process.env.GCLOUD_PROJECT || 'demo-babysitter';
 adminApp.initializeApp({ projectId: PROJECT });
 const adb = adminFirestore();
@@ -86,11 +87,16 @@ ok(await until(async () => (await adb.doc(`sitters/${s1.id}`).get()).data().phon
 await adm.call('reviewSitter', { sitterId: s1.id, approve: true });
 await adm.call('reviewSitter', { sitterId: s2.id, approve: true });
 
-console.log('4. Family books (free booking #1)');
+console.log('4. Card on file, then the family books (free booking #1)');
+await denied(fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 3, kids: 2, rateCents: 1500, feeMode: 'on_top' }), 'cannot book without a card', /Add a card/);
+await denied(updateDoc(doc(fam.db, 'families', fam.uid), { card: { paymentMethodId: 'pm_mine', last4: '1111', brand: 'visa' } }), 'family cannot write card details themselves');
+ok((await fam.call('startCardSetup', {})).done === true, 'card saved (test mode)');
+ok((await adb.doc(`families/${fam.uid}`).get()).data().card?.last4 === '4242', 'family shows Visa 4242');
 const job = await fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 3, kids: 2, rateCents: 1500, feeMode: 'on_top', notes: 'Kids go to sleep at 8:30' });
 ok(job.jobId, 'job created');
 const jd = (await adb.doc(`jobs/${job.jobId}`).get()).data();
 ok(jd.isFreeBooking === true && jd.familyTotalCents === 4500 && jd.feeTotalCents === 0, 'first booking is free: family pays $45, no fee');
+ok(jd.payment?.status === 'held' && jd.payment.amountCents === 4500 && jd.payment.intentId, '$45 is HELD on the card (not charged)');
 const offers = await adb.collection('offers').where('jobId', '==', job.jobId).get();
 ok(offers.size === 1 && offers.docs[0].data().sitterId === s1.id, 'offer goes only to Chaya ($15 is below Esty’s $25 minimum)');
 const offerMsg = await until(() => received.find((m) => m.type === 'job_offer'));
@@ -113,19 +119,41 @@ ok(dadPriv.address === '1300 50th St', 'father sees the address');
 await denied(getDoc(doc(other.db, 'jobs', job.jobId, 'private', 'details')), 'stranger cannot see the address');
 ok(await until(() => received.find((m) => m.type === 'parent_update')), 'father got a text update');
 
-console.log('6. Arrive, finish');
+console.log('6. Arrive, both say done, charge, pay the father');
+await denied(fam.call('confirmDone', { jobId: job.jobId }), 'cannot finish before the job starts', /hasn't started/);
 const arr = await gateway({ phone: '+17185550142', text: '2' });
-ok(arr.action === 'arrived', 'Chaya texted 2 = arrived');
+ok(arr.action === 'arrived' && /Reply 3/.test(arr.reply), 'Chaya texted 2 = arrived (told to reply 3 when done)');
 ok((await adb.doc(`jobs/${job.jobId}`).get()).data().status === 'arrived', 'job shows arrived');
-await fam.call('completeJob', { jobId: job.jobId });
-ok((await adb.doc(`jobs/${job.jobId}`).get()).data().status === 'completed', 'job completed');
+const past = (h) => adminFs.Timestamp.fromMillis(Date.now() - h * 3600e3);
+await adb.doc(`jobs/${job.jobId}`).update({ startAt: past(3), endAt: past(0) }); // pretend the evening went by
+const fin = await gateway({ phone: '+17185550142', text: '3' });
+ok(fin.action === 'done', 'Chaya texted 3 = finished');
+let j1 = (await adb.doc(`jobs/${job.jobId}`).get()).data();
+ok(j1.doneBySitter === true && j1.payment.status === 'held' && j1.status === 'arrived', 'not charged yet: waiting for the family');
+ok(await until(() => received.find((m) => m.type === 'family_update' && /says the job is done/.test(m.message))), 'family got a text to confirm');
+await fam.call('confirmDone', { jobId: job.jobId });
+j1 = (await adb.doc(`jobs/${job.jobId}`).get()).data();
+ok(j1.status === 'completed' && j1.payment.status === 'captured' && j1.payment.chargeId, 'both said done: $45 charged, job completed');
+ok(j1.payout?.status === 'waiting_for_bank', 'father has no bank yet: pay waits for him');
+ok(await until(() => received.find((m) => m.type === 'parent_update' && /Connect your bank/.test(m.message))), 'father texted to connect his bank');
+await denied(updateDoc(doc(dad.db, 'parents', dad.uid), { payouts: { accountId: 'acct_mine', ready: true } }), 'father cannot fake a bank connection');
+ok((await dad.call('startPayoutSetup', {})).done === true, 'father connects his bank (test mode)');
+j1 = (await adb.doc(`jobs/${job.jobId}`).get()).data();
+ok(j1.payout?.status === 'sent' && j1.payout.amountCents === 4500, '$45 sent to the father');
+ok(await until(() => received.find((m) => m.type === 'parent_update' && /on its way to your bank/.test(m.message))), 'father told the money is on its way');
 
 console.log('7. Bookings 2 and 3: free, then the $3/hour fee');
 const j2 = await fam.call('createJob', { date: tomorrow, startTime: '21:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'included' });
 ok((await adb.doc(`jobs/${j2.jobId}`).get()).data().isFreeBooking === true, 'second booking still free');
 await fam.call('cancelJob', { jobId: j2.jobId });
 ok((await adb.doc(`families/${fam.uid}`).get()).data().freeBookingsUsed === 1, 'cancelling gives the free booking back');
-await fam.call('createJob', { date: tomorrow, startTime: '21:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'included' });
+ok((await adb.doc(`jobs/${j2.jobId}`).get()).data().payment.status === 'released', 'cancelling releases the hold');
+const j21 = await fam.call('createJob', { date: tomorrow, startTime: '21:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'included' });
+
+await fam.call('startCardSetup', { testCard: 'declined' });
+await denied(fam.call('createJob', { date: tomorrow, startTime: '22:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'included' }), 'declined card: booking refused, nothing saved', /didn't go through/);
+await fam.call('startCardSetup', {});
+
 const j3 = await fam.call('createJob', { date: tomorrow, startTime: '22:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'included' });
 const j3d = (await adb.doc(`jobs/${j3.jobId}`).get()).data();
 ok(!j3d.isFreeBooking && j3d.familyTotalCents === 3000 && j3d.sitterTotalCents === 2400 && j3d.feeTotalCents === 600, 'fee included: family $30, girl $24, app $6');
@@ -133,15 +161,40 @@ const j4 = await fam.call('createJob', { date: tomorrow, startTime: '23:00', hou
 const j4d = (await adb.doc(`jobs/${j4.jobId}`).get()).data();
 ok(j4d.familyTotalCents === 3600 && j4d.sitterTotalCents === 3000, 'fee on top: family $36, girl $30');
 
-console.log('8. STOP');
+console.log('8. Report a problem; automatic charge 12 hours after the end');
+await gateway({ phone: '7185550142', text: `1 ${j3d.code}` });
+await gateway({ phone: '7185550142', text: `1 ${j4d.code}` });
+ok((await adb.doc(`jobs/${j3.jobId}`).get()).data().status === 'accepted' && (await adb.doc(`jobs/${j4.jobId}`).get()).data().status === 'accepted', 'Chaya took jobs 3 and 4');
+await fam.call('reportProblem', { jobId: j3.jobId, note: 'She left early' });
+await denied(other.call('reportProblem', { jobId: j4.jobId, note: 'x' }), 'stranger cannot report on someone else’s job');
+const later = new Date(`${tomorrow}T12:00:00Z`).getTime() + 2 * 864e5; // well after both jobs ended
+const tick1 = await (await fetch(`http://127.0.0.1:5001/${PROJECT}/us-east4/devTick?now=${later}`)).json();
+ok(tick1.charged === 1, 'the 15-minute check charged 1 job');
+ok((await adb.doc(`jobs/${j4.jobId}`).get()).data().payment.status === 'captured', 'job 4 (no problem) charged automatically');
+ok((await adb.doc(`jobs/${j3.jobId}`).get()).data().payment.status === 'held', 'job 3 (problem reported) NOT charged');
+ok((await adb.doc(`jobs/${j21.jobId}`).get()).data().status === 'expired' && (await adb.doc(`jobs/${j21.jobId}`).get()).data().payment.status === 'released', 'nobody took job 21:00: expired, hold released');
+await denied(fam.call('resolveJob', { jobId: j3.jobId, action: 'release' }), 'only admin decides problems');
+await adm.call('resolveJob', { jobId: j3.jobId, action: 'release' });
+const j3e = (await adb.doc(`jobs/${j3.jobId}`).get()).data();
+ok(j3e.status === 'cancelled' && j3e.payment.status === 'released', 'admin gave the money back on job 3');
+
+console.log('9. Booking more than 6 days ahead: hold placed later');
+const far = new Date(Date.now() + 9 * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const j5 = await fam.call('createJob', { date: far, startTime: '19:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'on_top' });
+ok(j5.payment === 'scheduled', 'nothing held yet');
+const j5start = (await adb.doc(`jobs/${j5.jobId}`).get()).data().startAt.toMillis();
+await fetch(`http://127.0.0.1:5001/${PROJECT}/us-east4/devTick?now=${j5start - 5 * 864e5}`);
+ok((await adb.doc(`jobs/${j5.jobId}`).get()).data().payment.status === 'held', '5 days before: hold placed');
+
+console.log('10. STOP');
 await gateway({ phone: '7185550142', text: 'STOP' });
 ok((await adb.doc(`sitters/${s1.id}`).get()).data().status === 'paused', 'STOP pauses her messages');
 
-console.log('9. Admin totals');
-const totals = await until(async () => { const d = (await adb.doc('stats/all').get()).data(); return d?.posted === 5 && d; });
-ok(totals && totals.posted === 5 && totals.taken === 1 && totals.completed === 1 && totals.cancelled === 1, 'counted 5 jobs posted, 1 taken, 1 finished, 1 cancelled');
-ok(totals && totals.grossCents === 4500 && (totals.feeCents ?? 0) === 0, 'money in $45, fee $0 (free booking)');
-ok(totals && totals.byArea?.['Boro Park']?.posted === 5, 'counted by neighborhood');
+console.log('11. Admin totals');
+const totals = await until(async () => { const d = (await adb.doc('stats/all').get()).data(); return d?.posted === 6 && d?.completed === 2 && d?.cancelled === 2 && d; });
+ok(totals && totals.posted === 6 && totals.taken === 3 && totals.completed === 2 && totals.cancelled === 2 && totals.expired === 1, 'counted 6 posted, 3 taken, 2 finished, 2 cancelled, 1 nobody free');
+ok(totals && totals.grossCents === 8100 && totals.feeCents === 600, 'money in $81, fee $6');
+ok(totals && totals.byArea?.['Boro Park']?.posted === 6, 'counted by neighborhood');
 await denied(getDoc(doc(fam.db, 'stats', 'all')), 'families cannot see the totals');
 ok((await getDoc(doc(adm.db, 'stats', 'all'))).exists(), 'admin can see the totals');
 

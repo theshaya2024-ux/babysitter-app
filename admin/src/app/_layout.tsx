@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { auth, db, firebaseConfigured } from '@/lib/firebase';
+import { useProblems } from '@/lib/problems';
 import { errorText, SessionProvider, useSession } from '@/lib/session';
 import { Btn, ErrorText, Field, Loading, Txt } from '@/ui/kit';
 import { c, f } from '@/ui/theme';
@@ -76,12 +77,13 @@ function SignIn() {
 /** Number of families and girls waiting to be checked, for the menu badge. */
 function useToCheck() {
   const [n, setN] = useState({ f: 0, s: 0 });
+  const problems = useProblems().length;
   useEffect(() => {
     const a = onSnapshot(query(collection(db, 'families'), where('status', '==', 'pending')), (q) => setN((p) => ({ ...p, f: q.size })));
     const b = onSnapshot(query(collection(db, 'sitters'), where('status', '==', 'pending')), (q) => setN((p) => ({ ...p, s: q.size })));
     return () => { a(); b(); };
   }, []);
-  return n.f + n.s;
+  return n.f + n.s + problems;
 }
 
 function Shell() {

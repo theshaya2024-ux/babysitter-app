@@ -5,12 +5,17 @@ import { useEffect, useState } from 'react';
 
 import { db, functions } from '@/lib/firebase';
 import { dateLabel, dollars, JOB_STATUS, timeLabel } from '@/lib/format';
+import { PAYMENT_TEXT, useNow } from '@/lib/payments';
 import { errorText } from '@/lib/session';
-import { Button, Card, ErrorText, H2, Loading, MoneyLine, P, Pill, Screen } from '@/ui/kit';
+import { Button, Card, ErrorText, Field, H2, Loading, MoneyLine, P, Pill, Screen } from '@/ui/kit';
 
 interface Job {
   date: string; startTime: string; hours: number; kids: number; status: string; offersSent: number;
   sitterName: string | null; isFreeBooking: boolean; sitterTotalCents: number; feeTotalCents: number; familyTotalCents: number;
+  startAt: { toMillis(): number };
+  payment?: { status: string };
+  doneBySitter?: boolean; doneByFamily?: boolean;
+  problem?: { note: string; by: string; resolved?: string } | null;
 }
 
 /** One booking, updating live: looking → coming → arrived → finished. */
@@ -20,17 +25,22 @@ export default function FamilyJob() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const now = useNow();
+  const [reporting, setReporting] = useState(false);
+  const [note, setNote] = useState('');
 
   useEffect(() => onSnapshot(doc(db, 'jobs', id), (s) => setJob((s.data() as Job) ?? null), (e) => setError(errorText(e))), [id]);
 
-  async function call(name: string) {
+  async function call(name: string, extra: object = {}) {
     setBusy(name); setError(null);
-    try { await httpsCallable(functions, name)({ jobId: id }); setConfirmCancel(false); }
+    try { await httpsCallable(functions, name)({ jobId: id, ...extra }); setConfirmCancel(false); setReporting(false); }
     catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   }
 
   if (!job) return <Screen>{error ? <ErrorText text={error} /> : <Loading />}</Screen>;
   const st = JOB_STATUS[job.status] ?? { text: job.status, tone: 'muted' as const };
+  const active = job.status === 'accepted' || job.status === 'arrived';
+  const started = now >= job.startAt.toMillis();
 
   return (
     <Screen title={dateLabel(job.date)}>
@@ -54,14 +64,37 @@ export default function FamilyJob() {
         <MoneyLine label="Babysitter" value={dollars(job.sitterTotalCents)} />
         <MoneyLine label="App fee" value={job.isFreeBooking ? 'FREE' : dollars(job.feeTotalCents)} />
         <MoneyLine label="Total" value={dollars(job.familyTotalCents)} strong />
+        {job.payment && <P muted>{PAYMENT_TEXT[job.payment.status] ?? job.payment.status}</P>}
       </Card>
 
       <ErrorText text={error} />
       {job.status === 'accepted' && <Button title="She arrived" onPress={() => call('checkIn')} busy={busy === 'checkIn'} />}
-      {(job.status === 'arrived' || job.status === 'accepted') && (
-        <Button kind="dark" title={`Finished: pay ${dollars(job.familyTotalCents)}`} onPress={() => call('completeJob')} busy={busy === 'completeJob'} />
+      {active && started && !job.problem && (
+        job.doneByFamily ? (
+          <Card><P>You said the job is done. {job.doneBySitter ? 'Finishing payment…' : `Waiting for ${job.sitterName} to say she finished too. If she forgets, it finishes 12 hours after the end time.`}</P></Card>
+        ) : (
+          <Card>
+            <H2>Is the job finished?</H2>
+            <P>{job.doneBySitter ? `${job.sitterName} says she finished. ` : ''}When you tap “Job done”, {dollars(job.familyTotalCents)} is charged and her pay goes to her father.</P>
+            <Button kind="dark" title="Job done" onPress={() => call('confirmDone')} busy={busy === 'confirmDone'} />
+          </Card>
+        )
       )}
-      {job.status === 'completed' && <Card tone="ok"><P>Thank you! Payment: the card payment step will be added with Stripe.</P></Card>}
+      {active && started && !job.problem && (
+        reporting ? (
+          <Card tone="bad">
+            <H2>Report a problem</H2>
+            <P>Nothing will be charged until we look at it. We’ll call you.</P>
+            <Field label="What happened?" value={note} onChangeText={setNote} multiline />
+            <Button kind="danger" title="Send" onPress={() => call('reportProblem', { note })} busy={busy === 'reportProblem'} />
+            <Button kind="ghost" title="Back" onPress={() => setReporting(false)} />
+          </Card>
+        ) : <Button kind="ghost" title="Report a problem" onPress={() => setReporting(true)} />
+      )}
+      {job.problem && !job.problem.resolved && (
+        <Card tone="lamp"><H2>Problem reported</H2><P>{job.problem.note}</P><P muted>Nothing is charged until we look at it. We’ll be in touch.</P></Card>
+      )}
+      {job.status === 'completed' && <Card tone="ok"><P>Thank you! {dollars(job.familyTotalCents)} was charged to your card.</P></Card>}
       {(job.status === 'open' || job.status === 'accepted') && (
         confirmCancel ? (
           <Card tone="bad">

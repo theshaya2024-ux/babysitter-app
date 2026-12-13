@@ -1,4 +1,4 @@
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { useEffect, useState } from 'react';
@@ -6,12 +6,14 @@ import { Pressable } from 'react-native';
 
 import { db, functions } from '@/lib/firebase';
 import { dateLabel, dollars, timeLabel } from '@/lib/format';
+import { openStripeStep, useNow } from '@/lib/payments';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, ErrorText, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
 
 interface Sitter { id: string; firstName: string; age: number; status: string; channel: string; maxWalkMinutes: number; minRateCents: number }
 interface Offer { id: string; sitterName: string; walkMinutes: number; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string } }
-interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName: string; familyName: string; sitterTotalCents: number; address?: string }
+interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean; problem?: unknown }
+interface Payouts { accountId?: string; ready?: boolean }
 
 const STATUS: Record<string, { text: string; tone: 'ok' | 'lamp' | 'bad' | 'muted' }> = {
   pending: { text: 'Waiting for approval', tone: 'lamp' }, approved: { text: 'Getting jobs', tone: 'ok' },
@@ -23,6 +25,9 @@ const CHANNEL: Record<string, string> = { text: 'Texts', call: 'Phone calls', ap
 export default function ParentHome() {
   const { user, logOut } = useSession();
   const [hasProfile, setHasProfile] = useState<boolean | null>(null);
+  const now = useNow();
+  const [payouts, setPayouts] = useState<Payouts | null>(null);
+  const { bank } = useLocalSearchParams<{ bank?: string }>();
   const [sitters, setSitters] = useState<Sitter[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -31,7 +36,7 @@ export default function ParentHome() {
 
   useEffect(() => {
     if (!user) return;
-    getDoc(doc(db, 'parents', user.uid)).then((s) => setHasProfile(s.exists())).catch(() => setHasProfile(false));
+    const u0 = onSnapshot(doc(db, 'parents', user.uid), (s) => { setHasProfile(s.exists()); setPayouts(s.data()?.payouts ?? null); }, () => setHasProfile(false));
     const u1 = onSnapshot(query(collection(db, 'sitters'), where('parentId', '==', user.uid)),
       (s) => setSitters(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Sitter, 'id'>) }))));
     const u2 = onSnapshot(query(collection(db, 'offers'), where('parentId', '==', user.uid), where('status', '==', 'sent')),
@@ -44,8 +49,13 @@ export default function ParentHome() {
         }));
         setJobs(list);
       });
-    return () => { u1(); u2(); u3(); };
+    return () => { u0(); u1(); u2(); u3(); };
   }, [user]);
+
+  // Back from Stripe's bank page: ask Stripe if it's ready (the webhook does this too).
+  useEffect(() => {
+    if (user && bank) httpsCallable(functions, 'refreshPayoutStatus')({}).catch(() => undefined);
+  }, [user, bank]);
 
   if (!user) return <Redirect href="/" />;
   if (hasProfile === null) return <Screen><Loading /></Screen>;
@@ -58,9 +68,13 @@ export default function ParentHome() {
       if (accept && !res.data.accepted) setError('Sorry, another girl took this job first.');
     } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   }
-  async function checkIn(jobId: string) {
-    setBusy(jobId); setError(null);
-    try { await httpsCallable(functions, 'checkIn')({ jobId }); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  async function act(name: string, jobId: string) {
+    setBusy(name + jobId); setError(null);
+    try { await httpsCallable(functions, name)({ jobId }); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  }
+  async function connectBank() {
+    setBusy('bank'); setError(null);
+    try { await openStripeStep('startPayoutSetup'); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   }
 
   return (
@@ -72,7 +86,10 @@ export default function ParentHome() {
           <Row><H2>{j.sitterName}: {dateLabel(j.date)}</H2><Pill text={j.status === 'arrived' ? 'Arrived ✓' : 'Booked'} tone="ok" /></Row>
           <P>{j.familyName} · {j.address ?? ''}</P>
           <P muted>{timeLabel(j.startTime)} · {j.hours} hours · {dollars(j.sitterTotalCents)} to your account</P>
-          {j.status === 'accepted' && <Button kind="dark" title={`${j.sitterName} arrived`} onPress={() => checkIn(j.id)} busy={busy === j.id} />}
+          {j.status === 'accepted' && <Button kind="dark" title={`${j.sitterName} arrived`} onPress={() => act('checkIn', j.id)} busy={busy === 'checkIn' + j.id} />}
+          {now >= j.startAt.toMillis() && (j.doneBySitter
+            ? <P muted>Marked finished. Waiting for the family to confirm.</P>
+            : <Button title={`${j.sitterName} finished`} onPress={() => act('confirmDone', j.id)} busy={busy === 'confirmDone' + j.id} />)}
         </Card>
       ))}
 
@@ -104,9 +121,12 @@ export default function ParentHome() {
       })}
       <Button kind="dark" title="+ Add a daughter" onPress={() => router.push('/parent/daughter')} />
 
-      <Card>
-        <H2>Payouts</H2>
-        <P muted>Connecting your bank account comes in the next step (Stripe). Pay will go straight to your account after each job.</P>
+      <Card tone={payouts?.ready ? undefined : 'lamp'}>
+        <Row><H2>Your bank</H2>{payouts?.ready && <Pill text="✓ Connected" tone="ok" />}</Row>
+        <P>{payouts?.ready
+          ? 'Your daughters’ pay goes to this account after each job.'
+          : 'Connect your bank so your daughters’ pay can be sent to you. It is done on Stripe’s secure page. Pay earned before you connect waits for you.'}</P>
+        {!payouts?.ready && <Button title={payouts?.accountId ? 'Finish connecting your bank' : 'Connect your bank'} onPress={connectBank} busy={busy === 'bank'} />}
       </Card>
       <Button kind="ghost" title="Your details" onPress={() => router.push('/parent/profile')} />
       <Button kind="ghost" title="Sign out" onPress={() => logOut().then(() => router.replace('/'))} />

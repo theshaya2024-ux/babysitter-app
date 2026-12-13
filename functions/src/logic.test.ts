@@ -125,3 +125,25 @@ test("stats: a job's life adds up", () => {
   assert.equal(takeRate({ posted: 8, taken: 6 }), 75);
   assert.equal(takeRate({}), 0);
 });
+
+test("billing: hold within 6 days, charge when both say done or 12h after the end", async () => {
+  const b = await import("./billing");
+  const day = 864e5, start = Date.UTC(2027, 0, 10, 0);
+  assert.equal(b.holdNow(start, start - 5 * day), true);
+  assert.equal(b.holdNow(start, start - 7 * day), false);
+  const end = b.endOf(start, 4);
+  assert.equal(end - start, 4 * 3600e3);
+  const base = { status: "arrived", endAtMs: end };
+  assert.equal(b.readyToCharge({ ...base, doneBySitter: true }, end).charge, false);
+  assert.deepEqual(b.readyToCharge({ ...base, doneBySitter: true, doneByFamily: true }, end), { charge: true, reason: "both_confirmed" });
+  assert.equal(b.readyToCharge(base, end + 11 * 3600e3).charge, false);
+  assert.deepEqual(b.readyToCharge(base, end + 12 * 3600e3), { charge: true, reason: "auto_after_12h" });
+  assert.equal(b.readyToCharge({ ...base, problem: { note: "late" } }, end + 30 * 3600e3).charge, false);
+  assert.equal(b.readyToCharge({ ...base, status: "cancelled", doneBySitter: true, doneByFamily: true }, end).charge, false);
+});
+
+test("gateway: 3 means finished", async () => {
+  const g = await import("./gateway");
+  assert.equal(g.parseReply("3").action, "done");
+  assert.equal(g.parseReply("Done!").action, "done");
+});

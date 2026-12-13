@@ -1,20 +1,38 @@
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { useEffect, useState } from 'react';
 import { Pressable } from 'react-native';
 
-import { db } from '@/lib/firebase';
+import { db, functions } from '@/lib/firebase';
+import { openStripeStep } from '@/lib/payments';
 import { dateLabel, dollars, FREE_BOOKINGS, JOB_STATUS, timeLabel } from '@/lib/format';
-import { useSession } from '@/lib/session';
-import { Button, Card, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
+import { errorText, useSession } from '@/lib/session';
+import { Button, Card, ErrorText, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
 
-interface Family { status: string; familyName?: string; freeBookingsUsed?: number; reviewNote?: string }
+interface Family { status: string; familyName?: string; freeBookingsUsed?: number; reviewNote?: string; card?: { brand: string; last4: string } }
 interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName?: string | null; familyTotalCents: number }
 
 export default function FamilyHome() {
   const { user, logOut } = useSession();
   const [family, setFamily] = useState<Family | null | undefined>(undefined);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const { card: cardSession } = useLocalSearchParams<{ card?: string }>();
+  const [cardBusy, setCardBusy] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
+
+  // Back from Stripe's card page: save the card (the webhook does this too).
+  useEffect(() => {
+    if (!user || !cardSession?.startsWith('cs_')) return;
+    httpsCallable(functions, 'finishCardSetup')({ sessionId: cardSession })
+      .catch((e) => setCardError(errorText(e)))
+      .finally(() => router.setParams({ card: undefined }));
+  }, [user, cardSession]);
+
+  async function addCard() {
+    setCardBusy(true); setCardError(null);
+    try { await openStripeStep('startCardSetup'); } catch (e) { setCardError(errorText(e)); } finally { setCardBusy(false); }
+  }
 
   useEffect(() => {
     if (!user) return;
@@ -39,7 +57,17 @@ export default function FamilyHome() {
         <Card tone="ok">
           <Row><H2>You’re verified</H2><Pill text="✓ Verified" tone="ok" /></Row>
           {freeLeft > 0 && <P>Your next {freeLeft === 1 ? 'booking is' : `${freeLeft} bookings are`} free of the app fee.</P>}
-          <Button title="Book a babysitter" onPress={() => router.push('/family/book')} />
+          {family.card && <Button title="Book a babysitter" onPress={() => router.push('/family/book')} />}
+        </Card>
+      )}
+      {family.status !== 'rejected' && (
+        <Card tone={family.card ? undefined : 'lamp'}>
+          <Row><H2>Your card</H2>{family.card && <Pill text={`${cap(family.card.brand)} ···· ${family.card.last4}`} tone="ok" />}</Row>
+          <P>{family.card
+            ? 'When you book, the amount is held on this card. It is only charged after the babysitter and you both say the job is done.'
+            : 'Add a card before your first booking. It is entered on Stripe’s secure page. Nothing is charged until a job is done.'}</P>
+          <ErrorText text={cardError} />
+          <Button kind={family.card ? 'ghost' : 'primary'} title={family.card ? 'Change card' : 'Add a card'} onPress={addCard} busy={cardBusy} />
         </Card>
       )}
       {family.status === 'pending' && (
@@ -72,3 +100,5 @@ export default function FamilyHome() {
     </Screen>
   );
 }
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

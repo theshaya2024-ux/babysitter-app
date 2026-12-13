@@ -1,4 +1,4 @@
-/** To check: new families (with both ID photos) and new girls. Nothing goes live until approved here. */
+/** To check: payment problems, new families (with both ID photos) and new girls. Nothing goes live until approved here. */
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { getDownloadURL, ref } from 'firebase/storage';
@@ -7,6 +7,8 @@ import { Image, View } from 'react-native';
 
 import { db, functions, storage } from '@/lib/firebase';
 import { errorText } from '@/lib/session';
+import { dollars, shortDate } from '@/lib/format';
+import { useProblems } from '@/lib/problems';
 import { Btn, Empty, ErrorText, Field, Page, Panel, Pill, Row, Txt } from '@/ui/kit';
 import { c } from '@/ui/theme';
 
@@ -26,6 +28,7 @@ export default function Review() {
   return (
     <Page title="To check">
       <ErrorText text={error} />
+      <Problems onError={setError} />
       <Panel title={`Families (${families.length})`}>
         {families.length === 0 ? <Empty text="No families waiting. All caught up." /> : families.map((f) => <FamilyCheck key={f.id} f={f} onError={setError} />)}
       </Panel>
@@ -92,5 +95,33 @@ function GirlCheck({ g, onError }: { g: Girl; onError: (s: string) => void }) {
         <Btn kind="ghost" small title="Don’t approve" onPress={() => review(false)} busy={busy === 'no'} />
       </Row>
     </View>
+  );
+}
+
+function Problems({ onError }: { onError: (s: string) => void }) {
+  const jobs = useProblems();
+  const [busy, setBusy] = useState<string | null>(null);
+  if (jobs.length === 0) return null;
+  async function resolve(jobId: string, action: 'charge' | 'release') {
+    setBusy(jobId + action);
+    try { await httpsCallable(functions, 'resolveJob')({ jobId, action }); } catch (e) { onError(errorText(e)); } finally { setBusy(null); }
+  }
+  return (
+    <Panel title={`Problems (${jobs.length})`}>
+      {jobs.map((j) => (
+        <View key={j.id} style={{ borderTopWidth: 1, borderTopColor: c.soft, paddingTop: 12, gap: 8 }}>
+          <Row>
+            <Txt bold size={17}>{j.familyName} · {shortDate(j.date)}</Txt>
+            <Pill text={j.problem ? `Reported by ${j.problem.by === 'family' ? 'the family' : 'the father'}` : 'Card problem'} tone="warn" />
+          </Row>
+          {j.problem ? <Txt>“{j.problem.note}”</Txt> : <Txt muted>{j.payment?.error ?? j.payment?.status}</Txt>}
+          <Txt muted size={14}>{j.sitterName ?? 'no girl'} · {dollars(j.familyTotalCents)} on hold. Card holds end after about 7 days, so decide soon.</Txt>
+          <Row style={{ justifyContent: 'flex-start' }}>
+            {j.payment?.status !== 'hold_failed' && <Btn kind="ok" small title={`Charge ${dollars(j.familyTotalCents)}`} onPress={() => resolve(j.id, 'charge')} busy={busy === j.id + 'charge'} />}
+            <Btn kind="ghost" small title="Give the money back" onPress={() => resolve(j.id, 'release')} busy={busy === j.id + 'release'} />
+          </Row>
+        </View>
+      ))}
+    </Panel>
   );
 }

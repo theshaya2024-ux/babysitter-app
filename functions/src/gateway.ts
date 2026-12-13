@@ -33,7 +33,7 @@ export interface Outbound {
   createdAt: string;
 }
 
-export type ReplyAction = "accept" | "decline" | "arrived" | "stop" | "unknown";
+export type ReplyAction = "accept" | "decline" | "arrived" | "done" | "stop" | "unknown";
 
 export const BRAND = "Babysitter.com";
 
@@ -64,10 +64,13 @@ export const OFFER_OPTIONS: Outbound["replyOptions"] = [
 export function confirmedMessage(j: JobSummary, familyName: string, address: string): string {
   return (
     `${BRAND}: The job is yours! ${familyName}, ${address}. ${j.dateLabel.charAt(0).toUpperCase()}${j.dateLabel.slice(1)} at ${j.startLabel}, ${hoursLabel(j.hours)}. ` +
-    `Reply 2 when you arrive. Your father was told too.`
+    `Reply 2 when you arrive and 3 when you finish. Your father was told too.`
   );
 }
-export const CONFIRMED_OPTIONS: Outbound["replyOptions"] = [{ key: "2", action: "arrived", label: "I arrived" }];
+export const CONFIRMED_OPTIONS: Outbound["replyOptions"] = [
+  { key: "2", action: "arrived", label: "I arrived" },
+  { key: "3", action: "done", label: "I finished" },
+];
 
 export function takenMessage(j: JobSummary): string {
   return `${BRAND}: Job number ${j.code} (${j.dateLabel} ${j.startLabel}) was already taken. We'll send you the next one.`;
@@ -78,7 +81,7 @@ export function cancelledMessage(j: JobSummary): string {
 }
 
 export function checkinMessage(name: string, timeLabel: string): string {
-  return `${BRAND}: Thanks ${name}, you checked in at ${timeLabel}. Your father and the family were told. Have a good night!`;
+  return `${BRAND}: Thanks ${name}, you checked in at ${timeLabel}. Your father and the family were told. Reply 3 when you finish. Have a good night!`;
 }
 
 export function hoursLabel(h: number): string {
@@ -95,6 +98,7 @@ export function parseReply(raw: string): { action: ReplyAction; jobCode?: string
     "1": "accept", yes: "accept", y: "accept", take: "accept",
     "0": "decline", no: "decline", n: "decline", skip: "decline",
     "2": "arrived", here: "arrived", arrived: "arrived",
+    "3": "done", done: "done", finished: "done", finish: "done",
     stop: "stop", unsubscribe: "stop", cancel: "stop", end: "stop", quit: "stop",
   };
   return { action: map[first] ?? "unknown", jobCode: code };

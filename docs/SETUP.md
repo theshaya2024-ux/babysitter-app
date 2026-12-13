@@ -29,6 +29,8 @@ Secrets (each command asks you to type the value):
 firebase functions:secrets:set GATEWAY_SIGNING_SECRET   # long random text, also given to the phone company
 firebase functions:secrets:set GATEWAY_INBOUND_KEY      # another long random text, given to the phone company
 firebase functions:secrets:set GOOGLE_MAPS_API_KEY      # Geocoding API key, or "none" to use neighborhood centers
+firebase functions:secrets:set STRIPE_SECRET_KEY        # from Stripe: Developers > API keys (sk_test_... first, sk_live_... later)
+firebase functions:secrets:set STRIPE_WEBHOOK_SECRET    # whsec_... from the webhook you add below
 ```
 
 Put the phone company's URL in `functions/.env` (leave it empty until you have one; messages then wait in the admin screen):
@@ -72,6 +74,26 @@ server updates on every booking, so the dashboard stays fast even with many thou
 2. **Firestore → Time-to-live**: add a policy on collection `statsEvents`, field `expireAt` (cleans up old bookkeeping).
 3. **Authentication → Settings**: turn on email enumeration protection.
 4. **App Check** (later, before launch): blocks fake copies of the app from using your database.
+
+## Payments (Stripe)
+
+How the money moves:
+1. A family saves a card once, on Stripe's own page (we never see the number).
+2. When they book, the total is **held** on the card (not charged). For bookings more than 6 days ahead, the hold is placed 6 days before.
+3. The girl texts **3** (or her father taps "She finished") and the family taps **Job done**. Then the card is charged.
+   If nobody presses anything, it is charged 12 hours after the end time. If anyone pressed **Report a problem**, nothing is charged until you decide in the admin app (To check → Problems).
+4. The girl's pay is sent to her father's bank (Stripe Express account). Your app fee stays in your Stripe balance.
+5. Cancelled, or nobody was free: the hold is released, nothing is charged.
+
+Set-up in the Stripe dashboard:
+- Turn on **Connect** (Settings → Connect), type "Express", platform in the US.
+- Developers → Webhooks → Add endpoint:
+  `https://us-east4-<project-id>.cloudfunctions.net/stripeWebhook`
+  Events: `checkout.session.completed` and `account.updated`. Copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
+- If the website is not at https://babysitter.com, set `APP_URL` in `functions/.env` (e.g. `APP_URL=https://your-project.web.app`).
+- Test with test keys first: card 4242 4242 4242 4242, any future date, any CVC.
+
+On the emulator, `STRIPE_SECRET_KEY=fake` (in `functions/.secret.local`) pretends every step works, and a card saved with `testCard: "declined"` is refused.
 
 ## 3. Make yourself admin
 

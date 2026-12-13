@@ -61,7 +61,10 @@ export default function Book() {
       </Card>
 
       <Field label="Notes for the babysitter (optional)" placeholder="Bedtimes, allergies, buzzer…" value={notes} onChangeText={setNotes} multiline />
-      <P muted>The exact address is only given to the girl who accepts. You pay when the job is finished.</P>
+      <P muted>The exact address is only given to the girl who accepts.</P>
+      <Card tone="lamp">
+        <P>{dollars(q.familyTotalCents)} will be held on your card{date > days[5].value ? ' 6 days before the job' : ''}. It is only charged after the babysitter and you both say the job is done (or 12 hours after it ends if nobody reports a problem). If you cancel or nobody is free, the hold is released.</P>
+      </Card>
       <ErrorText text={error} />
       <Button title={`Find a babysitter`} onPress={submit} busy={busy} />
     </Screen>

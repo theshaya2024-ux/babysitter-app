@@ -7,6 +7,7 @@
  *   - acceptOffer    first girl to accept gets the job (in the app or by text/call)
  *   - gatewayInbound the phone/text company sends replies here
  *   - sendOutbox     every outgoing text/call goes to the phone/text company
+ *   - payments       card hold when booking, charge when both say "done", pay the father
  *   - admin tools    approve families (after checking IDs) and babysitters
  */
 import { initializeApp } from "firebase-admin/app";
@@ -23,6 +24,8 @@ import { findMatches, dayOfWeek, SitterForMatch } from "./matching";
 import { LatLng, NEIGHBORHOODS } from "./geo";
 import * as gw from "./gateway";
 import { statsDelta } from "./stats";
+import { makePayments, Payments } from "./payments";
+import { endOf, holdNow, readyToCharge, HOLD_WINDOW_MS, AUTO_CONFIRM_MS } from "./billing";
 import { dateLabel, isHhmm, isIsoDate, localToDate, nowLabel, timeLabel, todayLocal } from "./time";
 
 initializeApp();
@@ -33,6 +36,12 @@ const GATEWAY_URL = defineString("GATEWAY_OUTBOUND_URL", { default: "", descript
 const GATEWAY_SIGNING_SECRET = defineSecret("GATEWAY_SIGNING_SECRET");
 const GATEWAY_INBOUND_KEY = defineSecret("GATEWAY_INBOUND_KEY");
 const MAPS_KEY = defineSecret("GOOGLE_MAPS_API_KEY");
+const STRIPE_KEY = defineSecret("STRIPE_SECRET_KEY"); // "fake" on the emulator
+const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
+const APP_URL = defineString("APP_URL", { default: "https://babysitter.com", description: "The public website address (Stripe sends people back here)." });
+const PAY = { secrets: [STRIPE_KEY] };
+let payments: Payments | null = null;
+const pay = () => (payments ??= makePayments(STRIPE_KEY.value()));
 
 // ---------- helpers ----------
 async function isAdmin(uid: string | undefined): Promise<boolean> {
@@ -59,6 +68,10 @@ interface JobDoc {
   status: "open" | "accepted" | "arrived" | "completed" | "cancelled" | "expired";
   sitterId: string | null; parentId: string | null; sitterName: string | null;
   offersSent: number;
+  endAt: Timestamp;
+  payment: { status: string; amountCents: number; intentId?: string; chargeId?: string; error?: string };
+  doneBySitter?: boolean; doneByFamily?: boolean;
+  problem?: { by: "family" | "parent"; note: string } | null;
 }
 
 function summaryOf(job: JobDoc): gw.JobSummary {
@@ -132,7 +145,7 @@ export const prepareSitter = onDocumentWritten("sitters/{id}", async (event) => 
 // ---------- families book a babysitter ----------
 interface CreateJobInput { date: string; startTime: string; hours: number; kids: number; rateCents: number; feeMode: FeeMode; notes?: string }
 
-export const createJob = onCall(async (req: CallableRequest<CreateJobInput>) => {
+export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>) => {
   const uid = requireAuth(req);
   const d = req.data ?? ({} as CreateJobInput);
   if (!isIsoDate(d.date) || !isHhmm(d.startTime)) throw new HttpsError("invalid-argument", "Pick a date and a start time.");
@@ -144,38 +157,72 @@ export const createJob = onCall(async (req: CallableRequest<CreateJobInput>) => 
 
   const familyRef = db.doc(`families/${uid}`);
   const jobRef = db.collection("jobs").doc();
-  const job = await db.runTransaction(async (tx) => {
-    const fam = (await tx.get(familyRef)).data();
-    if (!fam) throw new HttpsError("failed-precondition", "Finish your family sign-up first.");
-    if (fam.status !== "verified") throw new HttpsError("failed-precondition", "Your IDs are still being checked. You can book once you're approved.");
-    if (!fam.location) throw new HttpsError("failed-precondition", "We couldn't find your address. Check it in your profile.");
-    let q;
+  const priceFor = (fam: FirebaseFirestore.DocumentData) => {
     try {
-      q = quote({ rateCents: Number(d.rateCents), hours: Number(d.hours), feeMode: d.feeMode, freeBookingsUsed: fam.freeBookingsUsed ?? 0 });
+      return quote({ rateCents: Number(d.rateCents), hours: Number(d.hours), feeMode: d.feeMode, freeBookingsUsed: fam.freeBookingsUsed ?? 0 });
     } catch (e) {
       if (e instanceof PriceError) throw new HttpsError("invalid-argument", e.message);
       throw e;
     }
-    const doc: JobDoc = {
-      familyId: uid,
-      familyName: `${String(fam.familyName || fam.husbandName || "").trim()} family`.trim(),
-      code: gw.randomJobCode(),
-      date: d.date, startTime: d.startTime, startAt: Timestamp.fromDate(startAt),
-      hours: Number(d.hours), kids,
-      neighborhood: fam.neighborhood, location: fam.location,
-      feeMode: d.feeMode, rateCents: Number(d.rateCents), ...q,
-      status: "open", sitterId: null, parentId: null, sitterName: null, offersSent: 0,
-    };
-    tx.set(jobRef, { ...doc, createdAt: FieldValue.serverTimestamp() });
-    tx.set(jobRef.collection("private").doc("details"), {
-      address: fam.address, familyPhone: fam.phone, notes: String(d.notes ?? "").slice(0, 500),
+  };
+  const check = (fam: FirebaseFirestore.DocumentData | undefined) => {
+    if (!fam) throw new HttpsError("failed-precondition", "Finish your family sign-up first.");
+    if (fam.status !== "verified") throw new HttpsError("failed-precondition", "Your IDs are still being checked. You can book once you're approved.");
+    if (!fam.location) throw new HttpsError("failed-precondition", "We couldn't find your address. Check it in your profile.");
+    if (!fam.card?.paymentMethodId || !fam.stripeCustomerId) throw new HttpsError("failed-precondition", "Add a card first. Nothing is charged until the job is done.");
+    return fam;
+  };
+
+  // 1. Hold the money on the card (only if the job is within 6 days; otherwise we hold it later).
+  const fam0 = check((await familyRef.get()).data());
+  const q0 = priceFor(fam0);
+  const holdLater = !holdNow(startAt.getTime(), Date.now());
+  let intentId: string | undefined;
+  if (!holdLater) {
+    const h = await pay().hold({
+      jobId: jobRef.id, amountCents: q0.familyTotalCents, customerId: fam0.stripeCustomerId, paymentMethodId: fam0.card.paymentMethodId,
+      description: `Babysitter ${d.date} ${d.startTime}, ${d.hours}h`,
     });
-    if (q.isFreeBooking) tx.update(familyRef, { freeBookingsUsed: FieldValue.increment(1) });
-    return doc;
-  });
+    if (!h.ok) throw new HttpsError("failed-precondition", `Your card didn't go through: ${h.error ?? "declined"}. Try another card.`);
+    intentId = h.intentId;
+  }
+
+  // 2. Save the job. If anything goes wrong here, give the hold back.
+  let job: JobDoc;
+  try {
+    job = await db.runTransaction(async (tx) => {
+      const fam = check((await tx.get(familyRef)).data());
+      const q = priceFor(fam);
+      if (q.familyTotalCents !== q0.familyTotalCents) throw new HttpsError("aborted", "The price changed while booking. Please try again.");
+      const doc: JobDoc = {
+        familyId: uid,
+        familyName: `${String(fam.familyName || fam.husbandName || "").trim()} family`.trim(),
+        code: gw.randomJobCode(),
+        date: d.date, startTime: d.startTime, startAt: Timestamp.fromDate(startAt),
+        endAt: Timestamp.fromMillis(endOf(startAt.getTime(), Number(d.hours))),
+        hours: Number(d.hours), kids,
+        neighborhood: fam.neighborhood, location: fam.location,
+        feeMode: d.feeMode, rateCents: Number(d.rateCents), ...q,
+        status: "open", sitterId: null, parentId: null, sitterName: null, offersSent: 0,
+        payment: holdLater
+          ? { status: "scheduled", amountCents: q.familyTotalCents }
+          : { status: "held", amountCents: q.familyTotalCents, intentId },
+        doneBySitter: false, doneByFamily: false, problem: null,
+      };
+      tx.set(jobRef, { ...doc, createdAt: FieldValue.serverTimestamp() });
+      tx.set(jobRef.collection("private").doc("details"), {
+        address: fam.address, familyPhone: fam.phone, notes: String(d.notes ?? "").slice(0, 500),
+      });
+      if (q.isFreeBooking) tx.update(familyRef, { freeBookingsUsed: FieldValue.increment(1) });
+      return doc;
+    });
+  } catch (e) {
+    if (intentId) await pay().release(intentId).catch((err) => logger.error("Could not release hold", err));
+    throw e;
+  }
 
   const sent = await dispatch(jobRef.id, job);
-  return { jobId: jobRef.id, offersSent: sent };
+  return { jobId: jobRef.id, offersSent: sent, payment: job.payment.status };
 });
 
 /** Find girls who fit and offer them the job. Returns how many offers went out. */
@@ -325,18 +372,243 @@ export const checkIn = onCall(async (req: CallableRequest<{ jobId: string }>) =>
   return { message };
 });
 
-export const completeJob = onCall(async (req: CallableRequest<{ jobId: string }>) => {
+// ---------- finishing a job and paying ----------
+type Side = "family" | "parent" | "sitter";
+
+/** The girl (or her father) or the family says the job is done. Charges once both have said so. */
+async function markDone(jobId: string, side: Side, actorId: string): Promise<{ message: string; charged: boolean }> {
+  const jobRef = db.doc(`jobs/${jobId}`);
+  const job = (await jobRef.get()).data() as JobDoc | undefined;
+  if (!job) throw new HttpsError("not-found", "Job not found.");
+  const mine = side === "family" ? job.familyId === actorId : side === "parent" ? job.parentId === actorId : job.sitterId === actorId;
+  if (!mine) throw new HttpsError("permission-denied", "Not your job.");
+  if (job.status === "completed") return { message: "This job is already finished. Thank you!", charged: true };
+  if (!["accepted", "arrived"].includes(job.status)) throw new HttpsError("failed-precondition", "This job can't be finished now.");
+  if (Date.now() < job.startAt.toMillis()) throw new HttpsError("failed-precondition", "The job hasn't started yet.");
+
+  const field = side === "family" ? "doneByFamily" : "doneBySitter";
+  await jobRef.update({ [field]: true, [`${field}At`]: FieldValue.serverTimestamp() });
+  const fresh = { ...job, [field]: true };
+  const details = (await jobRef.collection("private").doc("details").get()).data();
+  if (readyToCharge({ status: fresh.status, doneBySitter: fresh.doneBySitter, doneByFamily: fresh.doneByFamily, problem: fresh.problem, endAtMs: job.endAt.toMillis(), paymentStatus: job.payment?.status }, Date.now()).charge) {
+    await finishJob(jobId, "both_confirmed");
+    return { message: `${gw.BRAND}: Thank you! The job is finished and paid.`, charged: true };
+  }
+  // Let the other side know.
+  if (side !== "family" && details?.familyPhone) {
+    await queue(null, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, replyOptions: [], jobCode: job.code,
+      message: `${gw.BRAND}: ${job.sitterName} says the job is done. Please open the app and tap "Job done" (or "Report a problem"). If we don't hear from you, it is finished automatically 12 hours after the end time.` });
+  }
+  return { message: `${gw.BRAND}: Thank you ${job.sitterName ?? ""}! We marked it done. ${side === "family" ? "" : "Once the family confirms, the pay goes to your father's account."}`.trim(), charged: false };
+}
+
+/** Take the held money, then send the girl's pay to her father. Safe to run twice. */
+async function finishJob(jobId: string, reason: string): Promise<void> {
+  const jobRef = db.doc(`jobs/${jobId}`);
+  const claimed = await db.runTransaction(async (tx) => {
+    const job = (await tx.get(jobRef)).data() as JobDoc | undefined;
+    if (!job || !["held", "capturing"].includes(job.payment?.status)) return null;
+    tx.update(jobRef, { "payment.status": "capturing", "payment.reason": reason });
+    return job;
+  });
+  if (!claimed) return;
+  let chargeId: string;
+  try {
+    ({ chargeId } = await pay().capture(claimed.payment.intentId!, jobId));
+  } catch (e) {
+    logger.error("Capture failed", { jobId, e });
+    await jobRef.update({ "payment.status": "capture_failed", "payment.error": (e as Error).message });
+    return;
+  }
+  await jobRef.update({
+    status: "completed", completedAt: FieldValue.serverTimestamp(),
+    "payment.status": "captured", "payment.chargeId": chargeId, "payment.capturedAt": FieldValue.serverTimestamp(),
+    payout: { status: "waiting_for_bank", amountCents: claimed.sitterTotalCents },
+  });
+  await sendPayout(jobId);
+  const details = (await jobRef.collection("private").doc("details").get()).data();
+  if (details?.familyPhone) {
+    await queue(null, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, replyOptions: [], jobCode: claimed.code,
+      message: `${gw.BRAND}: Job finished. ${dollarsOf(claimed.familyTotalCents)} was charged to your card. Thank you!` });
+  }
+}
+
+/** Send the girl's pay to her father's bank, if his bank is connected. Otherwise it waits. */
+async function sendPayout(jobId: string): Promise<void> {
+  const jobRef = db.doc(`jobs/${jobId}`);
+  const job = (await jobRef.get()).data() as (JobDoc & { payout?: { status: string; told?: boolean } }) | undefined;
+  if (!job || job.payout?.status !== "waiting_for_bank" || !job.payment.chargeId || !job.parentId) return;
+  const parent = (await db.doc(`parents/${job.parentId}`).get()).data();
+  if (!parent?.payouts?.accountId || !parent.payouts.ready) {
+    if (parent?.phone && !job.payout.told) {
+      await jobRef.update({ "payout.told": true });
+      await queue(null, { type: "parent_update", to: { phone: parent.phone, channel: "text" }, replyOptions: [], jobCode: job.code,
+        message: `${gw.BRAND}: ${job.sitterName} earned ${dollarsOf(job.sitterTotalCents)}. Connect your bank at babysitter.com to receive it.` });
+    }
+    return;
+  }
+  try {
+    const transferId = await pay().transfer({ jobId, amountCents: job.sitterTotalCents, accountId: parent.payouts.accountId, chargeId: job.payment.chargeId });
+    await jobRef.update({ payout: { status: "sent", amountCents: job.sitterTotalCents, transferId, sentAt: FieldValue.serverTimestamp() } });
+    if (parent.phone) {
+      await queue(null, { type: "parent_update", to: { phone: parent.phone, channel: "text" }, replyOptions: [], jobCode: job.code,
+        message: `${gw.BRAND}: ${dollarsOf(job.sitterTotalCents)} for ${job.sitterName}'s job is on its way to your bank.` });
+    }
+  } catch (e) {
+    logger.error("Transfer failed", { jobId, e });
+    await jobRef.update({ "payout.error": (e as Error).message });
+  }
+}
+
+/** Give the held money back (cancelled, nobody free, or the admin refunded). */
+async function releaseHold(jobId: string): Promise<void> {
+  const jobRef = db.doc(`jobs/${jobId}`);
+  const job = (await jobRef.get()).data() as JobDoc | undefined;
+  if (!job?.payment) return;
+  if (job.payment.status === "held" && job.payment.intentId) {
+    try { await pay().release(job.payment.intentId); } catch (e) {
+      logger.error("Release failed", { jobId, e });
+      await jobRef.update({ "payment.error": (e as Error).message });
+      return;
+    }
+  }
+  if (["held", "scheduled", "hold_failed"].includes(job.payment.status)) await jobRef.update({ "payment.status": "released" });
+}
+
+function sideOf(job: JobDoc, uid: string): "family" | "parent" | null {
+  if (job.familyId === uid) return "family";
+  if (job.parentId === uid) return "parent";
+  return null;
+}
+
+export const confirmDone = onCall(PAY, async (req: CallableRequest<{ jobId: string }>) => {
+  const uid = requireAuth(req);
+  const jobId = String(req.data?.jobId ?? "");
+  const job = (await db.doc(`jobs/${jobId}`).get()).data() as JobDoc | undefined;
+  const side = job && sideOf(job, uid);
+  if (!side) throw new HttpsError("permission-denied", "Not your job.");
+  return markDone(jobId, side, uid);
+});
+
+/** Kept for older app versions: the family's "Job done" button. */
+export const completeJob = confirmDone;
+
+export const reportProblem = onCall(async (req: CallableRequest<{ jobId: string; note: string }>) => {
   const uid = requireAuth(req);
   const ref = db.doc(`jobs/${String(req.data?.jobId ?? "")}`);
   const job = (await ref.get()).data() as JobDoc | undefined;
-  if (!job || job.familyId !== uid) throw new HttpsError("permission-denied", "Not your job.");
-  if (job.status !== "arrived" && job.status !== "accepted") throw new HttpsError("failed-precondition", "This job can't be finished now.");
-  // Payment step (Stripe) plugs in here: charge familyTotalCents, send sitterTotalCents to the father's account.
-  await ref.update({ status: "completed", completedAt: FieldValue.serverTimestamp(), payment: { status: "pending_setup" } });
+  const side = job && sideOf(job, uid);
+  if (!job || !side) throw new HttpsError("permission-denied", "Not your job.");
+  if (job.payment?.status === "captured") throw new HttpsError("failed-precondition", "This job was already paid. Contact us and we'll help.");
+  const note = String(req.data?.note ?? "").trim().slice(0, 1000);
+  if (!note) throw new HttpsError("invalid-argument", "Please write what happened.");
+  await ref.update({ problem: { by: side, note, at: Timestamp.now() } });
   return { ok: true };
 });
 
-export const cancelJob = onCall(async (req: CallableRequest<{ jobId: string }>) => {
+/** Admin decides a reported problem: charge the family, or give the money back. */
+export const resolveJob = onCall(PAY, async (req: CallableRequest<{ jobId: string; action: "charge" | "release" }>) => {
+  await requireAdmin(req);
+  const jobId = String(req.data?.jobId ?? "");
+  const ref = db.doc(`jobs/${jobId}`);
+  const job = (await ref.get()).data() as JobDoc | undefined;
+  if (!job) throw new HttpsError("not-found", "Job not found.");
+  if (req.data?.action === "charge") {
+    if (job.payment?.status === "capture_failed") await ref.update({ "payment.status": "held" });
+    await ref.update({ "problem.resolved": "charged" });
+    await finishJob(jobId, "admin");
+  } else if (req.data?.action === "release") {
+    await releaseHold(jobId);
+    await ref.update({ status: "cancelled", cancelledAt: FieldValue.serverTimestamp(), cancelReason: "refunded_by_admin", "problem.resolved": "released" });
+  } else throw new HttpsError("invalid-argument", "Choose charge or release.");
+  return { ok: true };
+});
+
+// ---------- saving a card (family) and connecting a bank (father) ----------
+export const startCardSetup = onCall(PAY, async (req: CallableRequest<{ testCard?: string }>) => {
+  const uid = requireAuth(req);
+  const ref = db.doc(`families/${uid}`);
+  const fam = (await ref.get()).data();
+  if (!fam) throw new HttpsError("failed-precondition", "Finish your family sign-up first.");
+  const customerId = await pay().ensureCustomer(fam.stripeCustomerId, { email: fam.email, name: `${fam.familyName || fam.husbandName} family`, uid });
+  if (customerId !== fam.stripeCustomerId) await ref.update({ stripeCustomerId: customerId });
+  if (pay().fake) {
+    const declined = req.data?.testCard === "declined";
+    await ref.update({ card: { paymentMethodId: declined ? "pm_fake_declined" : "pm_fake_visa", brand: "visa", last4: declined ? "0002" : "4242" } });
+    return { done: true };
+  }
+  const base = APP_URL.value();
+  const url = await pay().cardSetupUrl(customerId, uid, `${base}/family?card={CHECKOUT_SESSION_ID}`, `${base}/family`);
+  return { url };
+});
+
+/** Save the card the family entered on Stripe's page. Also done by the webhook; whichever comes first. */
+async function saveCardFromCheckout(sessionId: string, expectUid?: string) {
+  const c = await pay().cardFromCheckout(sessionId);
+  if (!c.uid || (expectUid && c.uid !== expectUid)) throw new HttpsError("permission-denied", "That card page belongs to someone else.");
+  await db.doc(`families/${c.uid}`).update({ stripeCustomerId: c.customerId, card: { paymentMethodId: c.paymentMethodId, brand: c.brand, last4: c.last4 } });
+}
+
+export const finishCardSetup = onCall(PAY, async (req: CallableRequest<{ sessionId: string }>) => {
+  const uid = requireAuth(req);
+  const sessionId = String(req.data?.sessionId ?? "");
+  if (!sessionId.startsWith("cs_")) throw new HttpsError("invalid-argument", "Missing card page.");
+  await saveCardFromCheckout(sessionId, uid);
+  return { ok: true };
+});
+
+export const startPayoutSetup = onCall(PAY, async (req: CallableRequest) => {
+  const uid = requireAuth(req);
+  const ref = db.doc(`parents/${uid}`);
+  const parent = (await ref.get()).data();
+  if (!parent) throw new HttpsError("failed-precondition", "Finish your sign-up first.");
+  const accountId = await pay().ensureAccount(parent.payouts?.accountId, { email: parent.email, uid });
+  await ref.update({ "payouts.accountId": accountId, "payouts.ready": parent.payouts?.ready ?? false });
+  if (pay().fake) { await setPayoutReady(uid, accountId); return { done: true }; }
+  const base = APP_URL.value();
+  return { url: await pay().onboardingUrl(accountId, `${base}/parent?bank=done`, `${base}/parent?bank=retry`) };
+});
+
+export const refreshPayoutStatus = onCall(PAY, async (req: CallableRequest) => {
+  const uid = requireAuth(req);
+  const parent = (await db.doc(`parents/${uid}`).get()).data();
+  const accountId = parent?.payouts?.accountId;
+  if (!accountId) return { ready: false };
+  const ready = await pay().accountReady(accountId);
+  if (ready) await setPayoutReady(uid, accountId);
+  return { ready };
+});
+
+async function setPayoutReady(uid: string, accountId: string) {
+  await db.doc(`parents/${uid}`).update({ payouts: { accountId, ready: true } });
+  const waiting = await db.collection("jobs").where("parentId", "==", uid).where("payout.status", "==", "waiting_for_bank").get();
+  for (const j of waiting.docs) await sendPayout(j.id);
+}
+
+/** Stripe tells us when a card was saved or a father's bank is ready. */
+export const stripeWebhook = onRequest({ secrets: [STRIPE_KEY, STRIPE_WEBHOOK_SECRET] }, async (req, res) => {
+  let event;
+  try {
+    event = pay().event(req.rawBody, String(req.get("stripe-signature") ?? ""), STRIPE_WEBHOOK_SECRET.value());
+  } catch {
+    res.status(400).send("Bad signature");
+    return;
+  }
+  try {
+    if (event.type === "checkout.session.completed" && event.data.object.mode === "setup") {
+      await saveCardFromCheckout(event.data.object.id);
+    } else if (event.type === "account.updated") {
+      const a = event.data.object;
+      if (a.details_submitted && a.payouts_enabled && a.metadata?.uid) await setPayoutReady(a.metadata.uid, a.id);
+    }
+    res.json({ received: true });
+  } catch (e) {
+    logger.error("stripeWebhook failed", e as Error);
+    res.status(500).send("error");
+  }
+});
+
+export const cancelJob = onCall(PAY, async (req: CallableRequest<{ jobId: string }>) => {
   const uid = requireAuth(req);
   const admin = await isAdmin(uid); // the admin app may cancel any job
   const jobRef = db.doc(`jobs/${String(req.data?.jobId ?? "")}`);
@@ -346,7 +618,7 @@ export const cancelJob = onCall(async (req: CallableRequest<{ jobId: string }>) 
     if (!["open", "accepted"].includes(job.status)) throw new HttpsError("failed-precondition", "This job can't be cancelled now.");
     const offers = await tx.get(db.collection("offers").where("jobId", "==", jobRef.id).where("status", "in", ["sent", "accepted"]));
     tx.update(jobRef, { status: "cancelled", cancelledAt: FieldValue.serverTimestamp() });
-    if (job.isFreeBooking) tx.update(db.doc(`families/${uid}`), { freeBookingsUsed: FieldValue.increment(-1) });
+    if (job.isFreeBooking) tx.update(db.doc(`families/${job.familyId}`), { freeBookingsUsed: FieldValue.increment(-1) });
     for (const o of offers.docs) {
       const od = o.data();
       tx.update(o.ref, { status: "cancelled" });
@@ -355,6 +627,7 @@ export const cancelJob = onCall(async (req: CallableRequest<{ jobId: string }>) 
       }
     }
   });
+  await releaseHold(jobRef.id);
   return { ok: true };
 });
 
@@ -364,7 +637,7 @@ export const cancelJob = onCall(async (req: CallableRequest<{ jobId: string }>) 
  * Body: { "phone": "+17185550142", "text": "1", "offerId"?: "...", "channel"?: "text" | "call" }
  * Answer: { "ok": true, "reply": "text to send back / read out", "action": "accept" }
  */
-export const gatewayInbound = onRequest({ secrets: [GATEWAY_INBOUND_KEY] }, async (req, res) => {
+export const gatewayInbound = onRequest({ secrets: [GATEWAY_INBOUND_KEY, STRIPE_KEY] }, async (req, res) => {
   if (req.method !== "POST") { res.status(405).json({ ok: false, error: "Use POST." }); return; }
   const auth = String(req.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!gw.keyMatches(GATEWAY_INBOUND_KEY.value(), auth)) { res.status(401).json({ ok: false, error: "Bad key." }); return; }
@@ -389,6 +662,13 @@ export const gatewayInbound = onRequest({ secrets: [GATEWAY_INBOUND_KEY] }, asyn
       if (!target) return void reply(`${gw.BRAND}: We don't see a job for you right now.`);
       return void reply(await markArrived(target.id, { sitterId: sitter.id }), { jobId: target.id });
     }
+    if (action === "done") {
+      const jobs = await db.collection("jobs").where("sitterId", "==", sitter.id).where("status", "in", ["accepted", "arrived"]).get();
+      const target = jobs.docs.find((d) => !jobCode || d.data().code === jobCode) ?? jobs.docs[0];
+      if (!target) return void reply(`${gw.BRAND}: We don't see a job for you right now.`);
+      const r = await markDone(target.id, "sitter", sitter.id);
+      return void reply(r.message, { jobId: target.id });
+    }
     if (action === "accept" || action === "decline") {
       let offerId: string | undefined = typeof req.body?.offerId === "string" ? req.body.offerId : undefined;
       if (!offerId) {
@@ -400,7 +680,7 @@ export const gatewayInbound = onRequest({ secrets: [GATEWAY_INBOUND_KEY] }, asyn
       if (action === "decline") { await declineOffer(offerId); return void reply(`${gw.BRAND}: OK, skipped.`, { offerId }); }
       return void reply(await acceptOffer(offerId, "gateway"), { offerId });
     }
-    return void reply(`${gw.BRAND}: Reply 1 to take a job, 0 to skip, 2 when you arrive, or STOP to stop messages.`);
+    return void reply(`${gw.BRAND}: Reply 1 to take a job, 0 to skip, 2 when you arrive, 3 when you finish, or STOP to stop messages.`);
   } catch (e) {
     logger.error("gatewayInbound failed", e as Error);
     res.status(500).json({ ok: false, error: "Something went wrong. Try again." });
@@ -428,16 +708,67 @@ export const sendOutbox = onDocumentCreated({ document: "outbox/{id}", secrets: 
   if ((msg.attempts ?? 0) < 4) throw new Error(`Gateway answered ${res.status}`); // Firebase retries
 });
 
-/** Every 15 minutes: close jobs nobody took whose start time has passed. */
-export const expireJobs = onSchedule({ schedule: "every 15 minutes", timeZone: "America/New_York" }, async () => {
-  const late = await db.collection("jobs").where("status", "==", "open").where("startAt", "<", Timestamp.now()).get();
+/**
+ * Every 15 minutes:
+ *   - close jobs nobody took whose start time has passed, and give the hold back
+ *   - place card holds for jobs that are now 6 days away
+ *   - charge jobs that ended 12+ hours ago with no problem reported
+ */
+async function tick(nowMs: number): Promise<Record<string, number>> {
+  const now = Timestamp.fromMillis(nowMs);
+  const done = { expired: 0, held: 0, holdFailed: 0, charged: 0 };
+
+  const late = await db.collection("jobs").where("status", "==", "open").where("startAt", "<", now).get();
   for (const j of late.docs) {
     await j.ref.update({ status: "expired" });
     const offers = await db.collection("offers").where("jobId", "==", j.id).where("status", "==", "sent").get();
     await Promise.all(offers.docs.map((o) => o.ref.update({ status: "expired" })));
     const job = j.data() as JobDoc;
     if (job.isFreeBooking) await db.doc(`families/${job.familyId}`).update({ freeBookingsUsed: FieldValue.increment(-1) });
+    await releaseHold(j.id);
+    const details = (await j.ref.collection("private").doc("details").get()).data();
+    if (details?.familyPhone) await queue(null, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, replyOptions: [], jobCode: job.code,
+      message: `${gw.BRAND}: Sorry, nobody was free for ${dateLabel(job.date)} at ${timeLabel(job.startTime)}. Nothing was charged.` });
+    done.expired++;
   }
+
+  const due = await db.collection("jobs").where("payment.status", "==", "scheduled").where("startAt", "<=", Timestamp.fromMillis(nowMs + HOLD_WINDOW_MS)).get();
+  for (const j of due.docs) {
+    const job = j.data() as JobDoc;
+    if (!["open", "accepted"].includes(job.status)) continue;
+    const fam = (await db.doc(`families/${job.familyId}`).get()).data();
+    const h = fam?.card?.paymentMethodId && fam.stripeCustomerId
+      ? await pay().hold({ jobId: j.id, amountCents: job.payment.amountCents, customerId: fam.stripeCustomerId, paymentMethodId: fam.card.paymentMethodId, description: `Babysitter ${job.date} ${job.startTime}, ${job.hours}h` })
+      : { ok: false, error: "No card saved." };
+    if (h.ok) { await j.ref.update({ "payment.status": "held", "payment.intentId": h.intentId }); done.held++; continue; }
+    await j.ref.update({ "payment.status": "hold_failed", "payment.error": h.error ?? "declined" });
+    done.holdFailed++;
+    if (fam?.phone) await queue(null, { type: "family_update", to: { phone: fam.phone, channel: "text" }, replyOptions: [], jobCode: job.code,
+      message: `${gw.BRAND}: Your card didn't go through for ${dateLabel(job.date)} at ${timeLabel(job.startTime)}. Please update your card in the app within 24 hours, or the booking will be cancelled.` });
+  }
+
+  const ended = await db.collection("jobs").where("status", "in", ["accepted", "arrived"]).where("endAt", "<=", Timestamp.fromMillis(nowMs - AUTO_CONFIRM_MS)).get();
+  for (const j of ended.docs) {
+    const job = j.data() as JobDoc;
+    const r = readyToCharge({ status: job.status, doneBySitter: job.doneBySitter, doneByFamily: job.doneByFamily, problem: job.problem, endAtMs: job.endAt.toMillis() }, nowMs);
+    if (r.charge && job.payment?.status === "held") { await finishJob(j.id, r.reason ?? "auto"); done.charged++; }
+  }
+
+  // A charge that stopped half-way (server restarted) is finished here. Stripe won't charge twice.
+  const stuck = await db.collection("jobs").where("payment.status", "==", "capturing").get();
+  for (const j of stuck.docs) await finishJob(j.id, "retry");
+  return done;
+}
+
+export const expireJobs = onSchedule({ schedule: "every 15 minutes", timeZone: "America/New_York", secrets: [STRIPE_KEY] }, async () => {
+  const r = await tick(Date.now());
+  logger.info("tick", r);
+});
+
+/** Emulator only: run the 15-minute check now, pretending the time is ?now=<ms>. */
+export const devTick = onRequest({ secrets: [STRIPE_KEY] }, async (req, res) => {
+  if (process.env.FUNCTIONS_EMULATOR !== "true") { res.status(404).send("Not found"); return; }
+  res.json(await tick(Number(req.query.now) || Date.now()));
 });
 
 // ---------- admin ----------

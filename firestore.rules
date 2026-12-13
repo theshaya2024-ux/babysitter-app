@@ -34,7 +34,8 @@ service cloud.firestore {
       allow create: if isMe(uid) && validFamily(request.resource.data)
         && request.resource.data.status in ['incomplete', 'pending']
         && request.resource.data.freeBookingsUsed == 0
-        && !('location' in request.resource.data) && !('reviewNote' in request.resource.data);
+        && !('location' in request.resource.data) && !('reviewNote' in request.resource.data)
+        && !('card' in request.resource.data) && !('stripeCustomerId' in request.resource.data);
       // The family may only move itself from "incomplete"/"rejected" to "pending" (asking for a check).
       allow update: if isMe(uid) && validFamily(request.resource.data) && onlyChanges(familyFields())
         && (request.resource.data.status == resource.data.status

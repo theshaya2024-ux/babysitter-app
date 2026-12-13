@@ -69,6 +69,7 @@ const admin = await account('admin@demo.com');
 await adb.doc(`admins/${admin.uid}`).set({ name: 'Shaya' });
 
 const klein = await family('family@demo.com', { husbandName: 'Moshe Klein', wifeName: 'Rivky Klein', familyName: 'Klein', phone: '718-555-0100', address: '1300 50th St, Brooklyn', neighborhood: 'Boro Park' }, '#3b5b8c');
+await klein.call('startCardSetup', {});
 await admin.call('reviewFamily', { familyId: klein.uid, approve: true });
 await family('friedman@demo.com', { husbandName: 'Yanky Friedman', wifeName: 'Leah Friedman', familyName: 'Friedman', phone: '845-555-0177', address: '12 Maple Ave, Monsey', neighborhood: 'Monsey' }, '#5d7b4a');
 
@@ -93,7 +94,12 @@ const plus = (d) => new Date(Date.parse(today + 'T12:00:00Z') + d * 864e5).toISO
 // Free booking 1: done last... tomorrow, finished.  Free booking 2: tonight, Chaya is coming.  Booking 3: open, $3/hour fee.
 const done = await klein.call('createJob', { date: plus(1), startTime: '19:00', hours: 2, kids: 2, rateCents: 1500, feeMode: 'on_top' });
 await gateway('7185550142', '1');
-await klein.call('completeJob', { jobId: done.jobId });
+{ const { Timestamp } = require('firebase-admin/firestore'); // pretend it already happened
+  await adb.doc(`jobs/${done.jobId}`).update({ startAt: Timestamp.fromMillis(Date.now() - 5 * 3600e3), endAt: Timestamp.fromMillis(Date.now() - 3 * 3600e3) }); }
+await gateway('7185550142', '2');
+await gateway('7185550142', '3');
+await klein.call('confirmDone', { jobId: done.jobId });
+await weiss.call('startPayoutSetup', {});
 await klein.call('createJob', { date: today, startTime: '20:00', hours: 4, kids: 3, rateCents: 1500, feeMode: 'on_top', notes: 'Wedding in Williamsburg. Kids sleep by 9.' });
 await wait(500);
 await gateway('7185550142', '1');
