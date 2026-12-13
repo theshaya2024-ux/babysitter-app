@@ -45,6 +45,7 @@ const gateway = (body, key = 'test-inbound') => fetch(`http://127.0.0.1:5001/${P
   method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify(body),
 }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
 
+const alertsFor = async (uid) => (await adb.collection('notifications').where('uid', '==', uid).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
 const tomorrow = new Date(Date.now() + 36 * 3600e3).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
 console.log('1. Family signs up and uploads IDs');
@@ -103,6 +104,7 @@ const offerMsg = await until(() => received.find((m) => m.type === 'job_offer'))
 ok(offerMsg && offerMsg.signatureOk, 'phone company got the offer, signed correctly');
 ok(offerMsg && /\$15/.test(offerMsg.message) && !/1300 50th/.test(offerMsg.message), 'offer text shows pay but not the address');
 console.log('     text:', offerMsg?.message);
+ok((await until(async () => (await alertsFor(dad.uid)).find((a) => /New job for Chaya, \d+ min walk/.test(a.title)))), 'father got a phone alert: new job for Chaya nearby');
 
 console.log('5. Chaya answers by text');
 ok((await gateway({ phone: '7185550142', text: '1' }, 'wrong')).status === 401, 'wrong gateway key refused');
@@ -114,6 +116,14 @@ console.log('     reply:', acc.reply);
 ok((await adb.doc(`jobs/${job.jobId}`).get()).data().status === 'accepted', 'job is accepted');
 const famSees = (await getDoc(doc(fam.db, 'jobs', job.jobId))).data();
 ok(famSees.sitterName === 'Chaya', 'family sees Chaya is coming');
+const famAlerts = await alertsFor(fam.uid);
+ok(famAlerts.some((a) => a.title === 'Chaya is coming'), 'family got a phone alert: Chaya is coming');
+const fa = famAlerts[0];
+ok((await getDoc(doc(fam.db, 'notifications', fa.id))).exists(), 'family can read its alerts');
+await denied(getDoc(doc(other.db, 'notifications', fa.id)), 'a stranger cannot read the family’s alerts');
+await denied(updateDoc(doc(fam.db, 'notifications', fa.id), { title: 'changed' }), 'alerts cannot be changed');
+await updateDoc(doc(fam.db, 'notifications', fa.id), { read: true });
+ok(true, 'family can mark an alert as seen');
 const dadPriv = (await getDoc(doc(dad.db, 'jobs', job.jobId, 'private', 'details'))).data();
 ok(dadPriv.address === '1300 50th St', 'father sees the address');
 await denied(getDoc(doc(other.db, 'jobs', job.jobId, 'private', 'details')), 'stranger cannot see the address');
@@ -131,6 +141,8 @@ ok(fin.action === 'done', 'Chaya texted 3 = finished');
 let j1 = (await adb.doc(`jobs/${job.jobId}`).get()).data();
 ok(j1.doneBySitter === true && j1.payment.status === 'held' && j1.status === 'arrived', 'not charged yet: waiting for the family');
 ok(await until(() => received.find((m) => m.type === 'family_update' && /says the job is done/.test(m.message))), 'family got a text to confirm');
+ok((await alertsFor(fam.uid)).some((a) => a.title === 'Chaya says she finished'), 'family got a phone alert: Chaya says she finished');
+await denied(dad.call('confirmDone', { jobId: job.jobId }), 'father doesn’t need to confirm too (Chaya texts herself)', /replies 3/);
 await fam.call('confirmDone', { jobId: job.jobId });
 j1 = (await adb.doc(`jobs/${job.jobId}`).get()).data();
 ok(j1.status === 'completed' && j1.payment.status === 'captured' && j1.payment.chargeId, 'both said done: $45 charged, job completed');
@@ -197,6 +209,40 @@ ok(totals && totals.grossCents === 8100 && totals.feeCents === 600, 'money in $8
 ok(totals && totals.byArea?.['Boro Park']?.posted === 6, 'counted by neighborhood');
 await denied(getDoc(doc(fam.db, 'stats', 'all')), 'families cannot see the totals');
 ok((await getDoc(doc(adm.db, 'stats', 'all'))).exists(), 'admin can see the totals');
+
+console.log('12. A babysitter 18+ signs herself up, with a photo ID');
+const riv = await client('rivky@test.com');
+await setDoc(doc(riv.db, 'users', riv.uid), { role: 'sitter', name: 'Rivky Gold' });
+await setDoc(doc(riv.db, 'parents', riv.uid), { name: 'Rivky Gold', phone: '718 555 0300', email: 'rivky@test.com', address: '1350 49th St', neighborhood: 'Boro Park' });
+const mine = { parentId: riv.uid, selfManaged: true, firstName: 'Rivky', phone: '718 555 0300', channel: 'app', maxWalkMinutes: 15, minRateCents: 1200, days: [0,1,2,3,4,5,6], status: 'pending', parentalConsent: true, idUploaded: true };
+await denied(setDoc(doc(riv.db, 'sitters', riv.uid), { ...mine, age: 17 }), 'under 18 cannot sign herself up');
+await denied(addDoc(collection(dad.db, 'sitters'), { ...mine, parentId: dad.uid, age: 19 }), 'a father cannot mark a daughter as signing up herself');
+await setDoc(doc(riv.db, 'sitters', riv.uid), { ...mine, age: 19 });
+ok(true, '19-year-old signed herself up');
+await denied(updateDoc(doc(riv.db, 'sitters', riv.uid), { age: 16 }), 'she cannot change her age to under 18');
+await until(async () => (await adb.doc(`sitters/${riv.uid}`).get()).data().location);
+await denied(adm.call('reviewSitter', { sitterId: riv.uid, approve: true }), 'admin cannot approve her before she sends a photo ID', /photo ID/);
+await uploadBytes(ref(riv.st, `ids/${riv.uid}/self.jpg`), jpg, { contentType: 'image/jpeg' });
+await denied(getBytes(ref(riv.st, `ids/${riv.uid}/self.jpg`)), 'only the admin can look at her ID');
+await adm.call('reviewSitter', { sitterId: riv.uid, approve: true });
+ok((await adb.doc(`sitters/${riv.uid}`).get()).data().status === 'approved', 'admin approved her after seeing the ID');
+const j6 = await fam.call('createJob', { date: tomorrow, startTime: '18:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'on_top' });
+const rOffer = (await adb.collection('offers').where('jobId', '==', j6.jobId).where('sitterId', '==', riv.uid).get()).docs[0];
+ok(rOffer, 'Rivky gets the new job nearby');
+ok((await alertsFor(riv.uid)).some((a) => /New job \d+ min from you/.test(a.title)), 'Rivky got a phone alert');
+const rAcc = await riv.call('respondToOffer', { offerId: rOffer.id, accept: true });
+ok(rAcc.accepted, 'Rivky took it in her app');
+ok(!received.some((m) => m.type === 'parent_update' && /Rivky/.test(m.message)), 'no “father” text for a babysitter who signed up herself');
+await adb.doc(`jobs/${j6.jobId}`).update({ startAt: past(2), endAt: past(0) });
+await riv.call('checkIn', { jobId: j6.jobId });
+await riv.call('confirmDone', { jobId: j6.jobId });
+ok((await alertsFor(fam.uid)).some((a) => a.title === 'Rivky says she finished'), 'family alerted: Rivky says she finished');
+await fam.call('confirmDone', { jobId: j6.jobId });
+const j6d = (await adb.doc(`jobs/${j6.jobId}`).get()).data();
+ok(j6d.payment.status === 'captured' && j6d.payout.status === 'waiting_for_bank', 'charged; her pay waits for her bank');
+await riv.call('startPayoutSetup', {});
+ok((await adb.doc(`jobs/${j6.jobId}`).get()).data().payout.status === 'sent', 'connected her own bank: pay sent to her');
+ok((await alertsFor(riv.uid)).some((a) => a.title === 'Pay sent' && /your job/.test(a.body)), 'Rivky alerted: pay sent');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 server.close();

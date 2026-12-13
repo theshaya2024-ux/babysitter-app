@@ -4,8 +4,9 @@ import { doc, getDoc } from 'firebase/firestore';
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 
 import { auth, db } from './firebase';
+import { registerForAlerts } from './push';
 
-export type Role = 'family' | 'parent';
+export type Role = 'family' | 'parent' | 'sitter';
 
 interface Session {
   loading: boolean;
@@ -34,6 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ]);
     setRole((userDoc?.data()?.role as Role) ?? null);
     setIsAdmin(Boolean(adminDoc?.exists()));
+    if (userDoc?.exists()) void registerForAlerts(u.uid);
   }
 
   useEffect(() => onAuthStateChanged(auth, async (u) => {

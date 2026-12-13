@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { Redirect, router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
@@ -12,6 +13,29 @@ export default function Welcome() {
   if (loading) return <Screen><Loading /></Screen>;
   if (user && role === 'family') return <Redirect href="/family" />;
   if (user && role === 'parent') return <Redirect href="/parent" />;
+  if (user && role === 'sitter') return <Redirect href="/sitter" />;
+
+  // The separate "Babysitter.com Sitters" store app opens on this page instead.
+  if (Constants.expoConfig?.extra?.variant === 'sitter') {
+    return (
+      <Screen home tall title="Babysit near home" subtitle="For babysitters 18 and older. Your jobs, your pay, your bank.">
+        <Button title="Sign up as a babysitter" onPress={() => router.push({ pathname: '/sign-up', params: { role: 'sitter' } })} />
+        <View style={s.steps}>
+          {[
+            { c: colors.primary, t: 'Send your photo ID', d: 'We check it once. Families never see it.' },
+            { c: colors.honey, t: 'Get jobs within your walk', d: 'Only families within the minutes you choose, at your lowest pay or more.' },
+            { c: colors.accent, t: 'Paid to your own bank', d: 'After each job, straight to your account.' },
+          ].map((x) => (
+            <View key={x.t} style={s.step}>
+              <View style={[s.dot, { backgroundColor: x.c }]} />
+              <View style={{ flex: 1 }}><Text style={s.stepTitle}>{x.t}</Text><Text style={s.stepText}>{x.d}</Text></View>
+            </View>
+          ))}
+        </View>
+        <Button kind="ghost" title="I have an account: Sign in" onPress={() => router.push('/sign-in')} />
+      </Screen>
+    );
+  }
 
   return (
     <Screen home tall title="A babysitter for tonight" subtitle="From your own neighborhood, a short walk away.">
@@ -44,6 +68,12 @@ export default function Welcome() {
         </Svg>
       </Pressable>
 
+      <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/sign-up', params: { role: 'sitter' } })}
+        style={({ pressed }) => [s.small, pressed && s.pressed]}>
+        <Text style={s.smallTitle}>I’m a babysitter, 18 or older</Text>
+        <Text style={s.smallSub}>Sign yourself up with a photo ID. Pay goes to your own bank.</Text>
+      </Pressable>
+
       <View style={s.steps}>
         {[
           { c: colors.primary, t: 'The family books', d: 'Date, time, how many children and the pay.' },
@@ -68,6 +98,9 @@ export default function Welcome() {
 const s = StyleSheet.create({
   big: { borderRadius: 18, padding: 20, flexDirection: 'row', alignItems: 'center', gap: 14 },
   pressed: { opacity: 0.9 },
+  small: { borderRadius: 16, padding: 16, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.panel, gap: 2 },
+  smallTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.primary },
+  smallSub: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.muted },
   bigText: { flex: 1, gap: 4 },
   bigTitle: { fontFamily: fonts.display, fontSize: 26, color: '#fff' },
   bigSub: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: 'rgba(255,255,255,0.88)' },

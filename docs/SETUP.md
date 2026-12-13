@@ -95,6 +95,15 @@ Set-up in the Stripe dashboard:
 
 On the emulator, `STRIPE_SECRET_KEY=fake` (in `functions/.secret.local`) pretends every step works, and a card saved with `testCard: "declined"` is refused.
 
+## Phone alerts and the babysitters' app
+
+- Alerts (new job nearby, she arrived, she finished, pay sent) show inside the app and website, and pop up on phones that installed the app.
+  Phone pop-ups need the store app built with EAS (`npx eas-cli init` once, then `npx eas-cli build`). Nothing else to set up: they go through Expo's free push service.
+- Babysitters 18+ sign themselves up with a photo ID. Approve them in the admin app (To check → Girls); the server refuses approval without an ID photo.
+- Two store apps from the same code:
+  - `npx eas-cli build` → "Babysitter.com" (families and fathers)
+  - `APP_VARIANT=sitter npx eas-cli build` → "Babysitter.com Sitters" (babysitters 18+)
+
 ## 3. Make yourself admin
 
 1. Sign up on the website with your own email.

@@ -11,6 +11,7 @@
  *   - admin tools    approve families (after checking IDs) and babysitters
  */
 import { initializeApp } from "firebase-admin/app";
+import { getStorage } from "firebase-admin/storage";
 import { FieldValue, getFirestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import { HttpsError, onCall, onRequest, CallableRequest } from "firebase-functions/v2/https";
@@ -38,7 +39,9 @@ const GATEWAY_INBOUND_KEY = defineSecret("GATEWAY_INBOUND_KEY");
 const MAPS_KEY = defineSecret("GOOGLE_MAPS_API_KEY");
 const STRIPE_KEY = defineSecret("STRIPE_SECRET_KEY"); // "fake" on the emulator
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
-const APP_URL = defineString("APP_URL", { default: "https://babysitter.com", description: "The public website address (Stripe sends people back here)." });
+// Optional settings in functions/.env (with sensible defaults, so nothing asks at deploy time).
+const EXPO_PUSH_URL = { value: () => process.env.EXPO_PUSH_URL || "https://exp.host/--/api/v2/push/send" }; // Expo's phone-alert service
+const APP_URL = { value: () => process.env.APP_URL || "https://babysitter.com" }; // the public website (Stripe sends people back here)
 const PAY = { secrets: [STRIPE_KEY] };
 let payments: Payments | null = null;
 const pay = () => (payments ??= makePayments(STRIPE_KEY.value()));
@@ -71,6 +74,7 @@ interface JobDoc {
   endAt: Timestamp;
   payment: { status: string; amountCents: number; intentId?: string; chargeId?: string; error?: string };
   doneBySitter?: boolean; doneByFamily?: boolean;
+  sitterChannel?: string; sitterSelf?: boolean;
   problem?: { by: "family" | "parent"; note: string } | null;
 }
 
@@ -86,6 +90,17 @@ function summaryOf(job: JobDoc): gw.JobSummary {
 function queue(tx: Transaction | null, msg: Omit<gw.Outbound, "id" | "createdAt">) {
   const ref = db.collection("outbox").doc();
   const data = { ...msg, id: ref.id, createdAt: new Date().toISOString(), status: "queued", attempts: 0 };
+  return tx ? tx.set(ref, data) : ref.set(data);
+}
+
+/**
+ * An alert for one person: shown in their app (alerts box) and sent to their phone.
+ * `link` is the app page to open when they tap it.
+ */
+function notify(tx: Transaction | null, uid: string | null | undefined, a: { title: string; body: string; link?: string; jobId?: string }) {
+  if (!uid) return;
+  const ref = db.collection("notifications").doc();
+  const data = { uid, ...a, read: false, createdAt: FieldValue.serverTimestamp() };
   return tx ? tx.set(ref, data) : ref.set(data);
 }
 
@@ -228,12 +243,12 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
 /** Find girls who fit and offer them the job. Returns how many offers went out. */
 async function dispatch(jobId: string, job: JobDoc): Promise<number> {
   const snap = await db.collection("sitters").where("status", "==", "approved").get();
-  const sitters: (SitterForMatch & { firstName: string; phone: string })[] = snap.docs.map((d) => {
+  const sitters: (SitterForMatch & { firstName: string; phone: string; selfManaged: boolean })[] = snap.docs.map((d) => {
     const s = d.data();
     return {
       id: d.id, parentId: s.parentId, status: s.status, location: s.location ?? null,
       maxWalkMinutes: s.maxWalkMinutes ?? 10, minRateCents: s.minRateCents ?? 0, days: s.days ?? [],
-      channel: s.channel ?? "text", firstName: s.firstName, phone: s.phone,
+      channel: s.channel ?? "text", firstName: s.firstName, phone: s.phone, selfManaged: s.selfManaged === true,
     };
   });
   // Skip girls already booked that night.
@@ -248,9 +263,15 @@ async function dispatch(jobId: string, job: JobDoc): Promise<number> {
     const offerRef = db.collection("offers").doc();
     batch.set(offerRef, {
       jobId, jobCode: job.code, sitterId: s.id, parentId: s.parentId, sitterName: s.firstName,
-      phone: s.phone ?? null, channel: s.channel, walkMinutes: m.walkMinutes, status: "sent",
+      phone: s.phone ?? null, channel: s.channel, selfManaged: s.selfManaged, walkMinutes: m.walkMinutes, status: "sent",
       summary: { ...summary, date: job.date, startTime: job.startTime },
       createdAt: FieldValue.serverTimestamp(),
+    });
+    batch.set(db.collection("notifications").doc(), {
+      uid: s.parentId, read: false, createdAt: FieldValue.serverTimestamp(), jobId,
+      link: s.selfManaged ? "/sitter" : "/parent",
+      title: s.selfManaged ? `New job ${m.walkMinutes} min from you` : `New job for ${s.firstName}, ${m.walkMinutes} min walk`,
+      body: `${summary.dateLabel} at ${summary.startLabel}, ${gw.hoursLabel(job.hours)}, ${job.neighborhood}. ${dollarsOf(job.sitterPerHourCents)}/hour, ${dollarsOf(job.sitterTotalCents)} total.`,
     });
     if (s.channel !== "app" && s.phone) {
       const outRef = db.collection("outbox").doc();
@@ -293,6 +314,7 @@ async function acceptOffer(offerId: string, via: Via, actorParentId?: string): P
 
     tx.update(jobRef, {
       status: "accepted", sitterId: offer.sitterId, parentId: offer.parentId, sitterName: offer.sitterName,
+      sitterChannel: offer.channel ?? "text", sitterSelf: offer.selfManaged === true,
       acceptedVia: via, acceptedAt: FieldValue.serverTimestamp(),
     });
     tx.update(offerRef, { status: "accepted", respondedAt: FieldValue.serverTimestamp() });
@@ -309,8 +331,8 @@ async function acceptOffer(offerId: string, via: Via, actorParentId?: string): P
     if (via === "app" && offer.channel !== "app" && offer.phone) {
       queue(tx, { type: "job_confirmed", to: { phone: offer.phone, channel: offer.channel, name: offer.sitterName }, message: confirmed, replyOptions: gw.CONFIRMED_OPTIONS, jobCode: job.code, offerId });
     }
-    // her father,
-    if (parent?.phone) {
+    // her father (a babysitter 18+ is her own "father": she already knows),
+    if (parent?.phone && !offer.selfManaged) {
       queue(tx, { type: "parent_update", to: { phone: parent.phone, channel: "text", name: parent.name },
         message: `${gw.BRAND}: ${offer.sitterName} took a job ${summary.dateLabel} at ${summary.startLabel} with the ${job.familyName}, ${details.address ?? job.neighborhood}. ${gw.hoursLabel(job.hours)}, ${dollarsOf(job.sitterTotalCents)} to your account.`,
         replyOptions: [], jobCode: job.code });
@@ -321,6 +343,7 @@ async function acceptOffer(offerId: string, via: Via, actorParentId?: string): P
         message: `${gw.BRAND}: Good news! ${offer.sitterName} is coming ${summary.dateLabel} at ${summary.startLabel}. She lives about ${offer.walkMinutes} minutes away.`,
         replyOptions: [], jobCode: job.code });
     }
+    notify(tx, job.familyId, { title: `${offer.sitterName} is coming`, body: `${summary.dateLabel} at ${summary.startLabel}. She lives about ${offer.walkMinutes} minutes away.`, link: `/family/job/${offer.jobId}`, jobId: offer.jobId });
     return confirmed;
   });
 }
@@ -347,8 +370,9 @@ async function markArrived(jobId: string, actor: { parentId?: string; familyId?:
     const details = (await tx.get(jobRef.collection("private").doc("details"))).data();
     const t = nowLabel();
     tx.update(jobRef, { status: "arrived", arrivedAt: FieldValue.serverTimestamp() });
-    if (parent?.phone) queue(tx, { type: "parent_update", to: { phone: parent.phone, channel: "text" }, message: `${gw.BRAND}: ${job.sitterName} arrived at the ${job.familyName} at ${t}.`, replyOptions: [], jobCode: job.code });
+    if (parent?.phone && !job.sitterSelf) queue(tx, { type: "parent_update", to: { phone: parent.phone, channel: "text" }, message: `${gw.BRAND}: ${job.sitterName} arrived at the ${job.familyName} at ${t}.`, replyOptions: [], jobCode: job.code });
     if (details?.familyPhone) queue(tx, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, message: `${gw.BRAND}: ${job.sitterName} checked in at ${t}.`, replyOptions: [], jobCode: job.code });
+    notify(tx, job.familyId, { title: `${job.sitterName} arrived`, body: `She checked in at ${t}.`, link: `/family/job/${jobId}`, jobId });
     return gw.checkinMessage(job.sitterName ?? "", t);
   });
 }
@@ -385,6 +409,10 @@ async function markDone(jobId: string, side: Side, actorId: string): Promise<{ m
   if (job.status === "completed") return { message: "This job is already finished. Thank you!", charged: true };
   if (!["accepted", "arrived"].includes(job.status)) throw new HttpsError("failed-precondition", "This job can't be finished now.");
   if (Date.now() < job.startAt.toMillis()) throw new HttpsError("failed-precondition", "The job hasn't started yet.");
+  // Only the girl says she finished (by text, or in the app). Her father presses it only if she uses his app.
+  if (side === "parent" && !job.sitterSelf && job.sitterChannel && job.sitterChannel !== "app") {
+    throw new HttpsError("failed-precondition", `${job.sitterName} tells us herself: she replies 3 when she finishes.`);
+  }
 
   const field = side === "family" ? "doneByFamily" : "doneBySitter";
   await jobRef.update({ [field]: true, [`${field}At`]: FieldValue.serverTimestamp() });
@@ -394,7 +422,10 @@ async function markDone(jobId: string, side: Side, actorId: string): Promise<{ m
     await finishJob(jobId, "both_confirmed");
     return { message: `${gw.BRAND}: Thank you! The job is finished and paid.`, charged: true };
   }
-  // Let the other side know.
+  // Let the family know right away.
+  if (side !== "family") {
+    await notify(null, job.familyId, { title: `${job.sitterName} says she finished`, body: `Tap here and press "Job done". Or report a problem. If you do nothing, it is finished 12 hours after the end time.`, link: `/family/job/${jobId}`, jobId });
+  }
   if (side !== "family" && details?.familyPhone) {
     await queue(null, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, replyOptions: [], jobCode: job.code,
       message: `${gw.BRAND}: ${job.sitterName} says the job is done. Please open the app and tap "Job done" (or "Report a problem"). If we don't hear from you, it is finished automatically 12 hours after the end time.` });
@@ -431,6 +462,7 @@ async function finishJob(jobId: string, reason: string): Promise<void> {
     await queue(null, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, replyOptions: [], jobCode: claimed.code,
       message: `${gw.BRAND}: Job finished. ${dollarsOf(claimed.familyTotalCents)} was charged to your card. Thank you!` });
   }
+  await notify(null, claimed.familyId, { title: "Job finished", body: `${dollarsOf(claimed.familyTotalCents)} was charged to your card. Thank you!`, link: `/family/job/${jobId}`, jobId });
 }
 
 /** Send the girl's pay to her father's bank, if his bank is connected. Otherwise it waits. */
@@ -450,6 +482,7 @@ async function sendPayout(jobId: string): Promise<void> {
   try {
     const transferId = await pay().transfer({ jobId, amountCents: job.sitterTotalCents, accountId: parent.payouts.accountId, chargeId: job.payment.chargeId });
     await jobRef.update({ payout: { status: "sent", amountCents: job.sitterTotalCents, transferId, sentAt: FieldValue.serverTimestamp() } });
+    await notify(null, job.parentId, { title: "Pay sent", body: `${dollarsOf(job.sitterTotalCents)} for ${job.sitterSelf ? "your" : `${job.sitterName}'s`} job is on its way to your bank.`, link: job.sitterSelf ? "/sitter" : "/parent", jobId });
     if (parent.phone) {
       await queue(null, { type: "parent_update", to: { phone: parent.phone, channel: "text" }, replyOptions: [], jobCode: job.code,
         message: `${gw.BRAND}: ${dollarsOf(job.sitterTotalCents)} for ${job.sitterName}'s job is on its way to your bank.` });
@@ -622,6 +655,7 @@ export const cancelJob = onCall(PAY, async (req: CallableRequest<{ jobId: string
     for (const o of offers.docs) {
       const od = o.data();
       tx.update(o.ref, { status: "cancelled" });
+      if (od.status === "accepted") notify(tx, od.parentId, { title: "Job cancelled", body: `The ${job.familyName} cancelled ${dateLabel(job.date)} at ${timeLabel(job.startTime)}.`, link: od.selfManaged ? "/sitter" : "/parent", jobId: jobRef.id });
       if (od.status === "accepted" && od.channel !== "app" && od.phone) {
         queue(tx, { type: "job_cancelled", to: { phone: od.phone, channel: od.channel, name: od.sitterName }, message: gw.cancelledMessage(summaryOf(job)), replyOptions: [], jobCode: job.code });
       }
@@ -729,6 +763,7 @@ async function tick(nowMs: number): Promise<Record<string, number>> {
     const details = (await j.ref.collection("private").doc("details").get()).data();
     if (details?.familyPhone) await queue(null, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, replyOptions: [], jobCode: job.code,
       message: `${gw.BRAND}: Sorry, nobody was free for ${dateLabel(job.date)} at ${timeLabel(job.startTime)}. Nothing was charged.` });
+    await notify(null, job.familyId, { title: "Nobody was free", body: `Sorry, nobody was free for ${dateLabel(job.date)} at ${timeLabel(job.startTime)}. Nothing was charged.`, link: `/family/job/${j.id}`, jobId: j.id });
     done.expired++;
   }
 
@@ -790,9 +825,35 @@ export const reviewSitter = onCall(async (req: CallableRequest<{ sitterId: strin
   await requireAdmin(req);
   const { sitterId, approve } = req.data ?? ({} as { sitterId: string; approve: boolean });
   const ref = db.doc(`sitters/${sitterId}`);
-  if (!(await ref.get()).exists) throw new HttpsError("not-found", "Babysitter not found.");
+  const sitter = (await ref.get()).data();
+  if (!sitter) throw new HttpsError("not-found", "Babysitter not found.");
+  // A babysitter who signed herself up (18+) must have sent a photo ID.
+  if (approve && sitter.selfManaged) {
+    if (!(sitter.age >= 18)) throw new HttpsError("failed-precondition", "She must be 18 or older to sign up herself.");
+    const [hasId] = await getStorage().bucket().file(`ids/${sitter.parentId}/self.jpg`).exists();
+    if (!hasId) throw new HttpsError("failed-precondition", "She hasn't sent a photo ID yet.");
+  }
   await ref.update({ status: approve ? "approved" : "blocked", reviewedAt: FieldValue.serverTimestamp() });
   return { ok: true };
+});
+
+// ---------- phone alerts ----------
+/** Send each new alert to the person's phones through Expo's push service. */
+export const sendPush = onDocumentCreated({ document: "notifications/{id}", retry: false }, async (event) => {
+  const n = event.data?.data();
+  if (!n?.uid) return;
+  const user = (await db.doc(`users/${n.uid}`).get()).data();
+  const tokens: string[] = (user?.pushTokens ?? []).filter((t: unknown) => typeof t === "string" && t.startsWith("ExponentPushToken"));
+  if (!tokens.length) return;
+  const res = await fetch(EXPO_PUSH_URL.value(), {
+    method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(tokens.map((to) => ({ to, title: n.title, body: n.body, sound: "default", data: { link: n.link ?? null } }))),
+  }).catch((e: Error) => ({ ok: false, status: 0, statusText: e.message, json: async () => ({}) }) as Response);
+  const body = (await res.json().catch(() => ({}))) as { data?: { status: string; details?: { error?: string } }[] };
+  // Forget phones that uninstalled the app.
+  const dead = tokens.filter((_t, i) => body.data?.[i]?.details?.error === "DeviceNotRegistered");
+  if (dead.length) await db.doc(`users/${n.uid}`).update({ pushTokens: FieldValue.arrayRemove(...dead) });
+  await event.data!.ref.update({ pushed: res.ok ? tokens.length - dead.length : 0 });
 });
 
 // ---------- running totals for the admin app ----------

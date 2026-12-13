@@ -1,5 +1,5 @@
 /** To check: payment problems, new families (with both ID photos) and new girls. Nothing goes live until approved here. */
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { useEffect, useState } from 'react';
@@ -13,7 +13,7 @@ import { Btn, Empty, ErrorText, Field, Page, Panel, Pill, Row, Txt } from '@/ui/
 import { c } from '@/ui/theme';
 
 interface Family { id: string; husbandName: string; wifeName: string; familyName?: string; phone: string; email?: string; address: string; neighborhood: string }
-interface Girl { id: string; firstName: string; age: number; phone: string; channel: string; neighborhood?: string; maxWalkMinutes: number; minRateCents: number }
+interface Girl { id: string; firstName: string; age: number; phone: string; channel: string; neighborhood?: string; maxWalkMinutes: number; minRateCents: number; selfManaged?: boolean; parentId: string }
 
 export default function Review() {
   const [families, setFamilies] = useState<Family[]>([]);
@@ -79,6 +79,13 @@ function FamilyCheck({ f, onError }: { f: Family; onError: (s: string) => void }
 
 function GirlCheck({ g, onError }: { g: Girl; onError: (s: string) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [idUrl, setIdUrl] = useState<string | null | undefined>(g.selfManaged ? undefined : null);
+  const [fullName, setFullName] = useState('');
+  useEffect(() => {
+    if (!g.selfManaged) return;
+    getDownloadURL(ref(storage, `ids/${g.parentId}/self.jpg`)).then(setIdUrl).catch(() => setIdUrl(''));
+    getDoc(doc(db, 'parents', g.parentId)).then((p) => setFullName(p.data()?.name ?? '')).catch(() => undefined);
+  }, [g.selfManaged, g.parentId]);
   async function review(approve: boolean) {
     setBusy(approve ? 'yes' : 'no');
     try { await httpsCallable(functions, 'reviewSitter')({ sitterId: g.id, approve }); } catch (e) { onError(errorText(e)); setBusy(null); }
@@ -86,9 +93,16 @@ function GirlCheck({ g, onError }: { g: Girl; onError: (s: string) => void }) {
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: c.soft, paddingTop: 12, gap: 8 }}>
       <Row>
-        <Txt bold size={17}>{g.firstName}, {g.age}</Txt>
-        <Pill text={{ text: 'Texts', call: 'Phone calls', app: 'App' }[g.channel] ?? g.channel} />
+        <Txt bold size={17}>{fullName || g.firstName}, {g.age}</Txt>
+        <Pill text={g.selfManaged ? '18+, signed up herself' : ({ text: 'Texts', call: 'Phone calls', app: 'App' }[g.channel] ?? g.channel)} tone={g.selfManaged ? 'warn' : undefined} />
       </Row>
+      {g.selfManaged && (
+        <View style={{ gap: 6, maxWidth: 420 }}>
+          <Txt size={13} muted>Her photo ID: check the name matches and the birth date shows she is 18 or older.</Txt>
+          {idUrl ? <Image source={{ uri: idUrl }} style={{ width: '100%', aspectRatio: 1.6, borderRadius: 10, backgroundColor: c.soft }} resizeMode="contain" />
+            : <View style={{ aspectRatio: 1.6, borderRadius: 10, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Txt muted>{idUrl === '' ? 'No ID photo. Don’t approve.' : 'Loading…'}</Txt></View>}
+        </View>
+      )}
       <Txt muted>{g.neighborhood ?? ''} · {g.phone || 'no phone'} · walks up to {g.maxWalkMinutes} min · from ${Math.round(g.minRateCents / 100)}/hour</Txt>
       <Row style={{ justifyContent: 'flex-start' }}>
         <Btn kind="ok" small title="Approve" onPress={() => review(true)} busy={busy === 'yes'} />

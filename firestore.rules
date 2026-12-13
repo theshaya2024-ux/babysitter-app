@@ -20,8 +20,9 @@ service cloud.firestore {
     // A user's role: "family" or "parent".
     match /users/{uid} {
       allow read: if isMe(uid) || isAdmin();
-      allow create: if isMe(uid) && request.resource.data.role in ['family', 'parent'];
-      allow update: if isMe(uid) && onlyChanges(['name', 'phone']);
+      allow create: if isMe(uid) && request.resource.data.role in ['family', 'parent', 'sitter'];
+      allow update: if isMe(uid) && onlyChanges(['name', 'phone', 'pushTokens'])
+        && (!('pushTokens' in request.resource.data) || (request.resource.data.pushTokens is list && request.resource.data.pushTokens.size() <= 10));
     }
 
     // Families. They can't approve themselves, change their free bookings or their map location.
@@ -44,7 +45,14 @@ service cloud.firestore {
         && (resource.data.status != 'verified' || request.resource.data.address == resource.data.address);
     }
 
-    // The girls' fathers.
+    // Alerts for one person. Written by the server; the person can only mark them as seen.
+    match /notifications/{id} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update: if signedIn() && resource.data.uid == request.auth.uid && onlyChanges(['read']) && request.resource.data.read == true;
+      allow create, delete: if false;
+    }
+
+    // The girls' fathers. A babysitter 18 or older has this account for herself.
     match /parents/{uid} {
       allow read: if isMe(uid) || isAdmin();
       allow create: if isMe(uid) && str(request.resource.data.name, 80) && str(request.resource.data.phone, 30)
@@ -55,20 +63,27 @@ service cloud.firestore {
     // The girls. Signed up by their father; only the admin can approve or block.
     match /sitters/{id} {
       function validSitter(d) {
-        return str(d.firstName, 40) && d.age is int && d.age >= 14 && d.age <= 25
+        return str(d.firstName, 40) && d.age is int && d.age >= 14 && d.age <= 40
           && str(d.phone, 30) && d.channel in ['text', 'call', 'app']
           && d.maxWalkMinutes in [5, 10, 15, 20, 30]
           && d.minRateCents is int && d.minRateCents >= 0 && d.minRateCents <= 5000
           && d.days is list && d.days.size() <= 7;
       }
       allow read: if (signedIn() && resource.data.parentId == request.auth.uid) || isAdmin();
+      // A babysitter 18+ signs herself up ("selfManaged"); only she can, and only if she is 18 or older.
+      function selfOk(d) {
+        return d.get('selfManaged', false) == false
+          ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'parent'
+          : (d.age >= 18 && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'sitter');
+      }
       allow create: if signedIn() && request.resource.data.parentId == request.auth.uid
-        && exists(/databases/$(database)/documents/parents/$(request.auth.uid))
+        && exists(/databases/$(database)/documents/parents/$(request.auth.uid)) && selfOk(request.resource.data)
         && validSitter(request.resource.data) && request.resource.data.status == 'pending'
         && request.resource.data.parentalConsent == true && !('location' in request.resource.data);
       // The father can edit her settings and pause/unpause her, but not approve her.
       allow update: if signedIn() && resource.data.parentId == request.auth.uid && validSitter(request.resource.data)
         && onlyChanges(['firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status', 'notes', 'updatedAt'])
+        && (resource.data.get('selfManaged', false) == false || request.resource.data.age >= 18)
         && (request.resource.data.status == resource.data.status
             || (resource.data.status in ['approved', 'paused'] && request.resource.data.status in ['approved', 'paused']));
       allow delete: if signedIn() && resource.data.parentId == request.auth.uid;

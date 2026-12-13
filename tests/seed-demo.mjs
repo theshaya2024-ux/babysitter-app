@@ -84,6 +84,28 @@ await father('dad2@demo.com', { name: 'Shmuel Gold', phone: '732-555-0300', addr
   { firstName: 'Rochel', age: 17, phone: '732-555-0301', channel: 'text', maxWalkMinutes: 20, minRateCents: 1500 },
 ]);
 
+// Babysitters 18+ who signed themselves up, with a photo ID. Rivky is approved; Leah waits for checking.
+async function selfSitter(email, name, age, approve, loc) {
+  const a = await account(email);
+  await setDoc(doc(a.db, 'users', a.uid), { role: 'sitter', name });
+  await setDoc(doc(a.db, 'parents', a.uid), { name, phone: '718-555-0400', email, address: '1340 48th St, Brooklyn', neighborhood: 'Boro Park' });
+  await uploadBytes(ref(a.st, `ids/${a.uid}/self.jpg`), await idCard(name, '#4a6b5d'), { contentType: 'image/jpeg' });
+  await setDoc(doc(a.db, 'sitters', a.uid), { parentId: a.uid, selfManaged: true, idUploaded: true, firstName: name.split(' ')[0], age, phone: '718-555-0400', channel: 'app',
+    maxWalkMinutes: 15, minRateCents: 1500, days: [0, 1, 2, 3, 4, 6], status: 'pending', parentalConsent: true });
+  await until(async () => (await adb.doc(`sitters/${a.uid}`).get()).data()?.location);
+  if (loc) await adb.doc(`sitters/${a.uid}`).update({ location: loc });
+  if (approve) { await admin.call('reviewSitter', { sitterId: a.uid, approve: true }); await a.call('startPayoutSetup', {}); }
+  return a;
+}
+await selfSitter('rivky@demo.com', 'Rivky Stern', 19, true, { lat: 40.6372, lng: -73.9905 });
+await selfSitter('leah@demo.com', 'Leah Brach', 20, false);
+
+// A family that just made an account: can look around, must add IDs and a card before booking.
+{ const a = await account('new@demo.com');
+  await setDoc(doc(a.db, 'users', a.uid), { role: 'family', name: 'Dovid Katz' });
+  await setDoc(doc(a.db, 'families', a.uid), { husbandName: 'Dovid Katz', wifeName: 'Sury Katz', familyName: 'Katz', phone: '718-555-0500', email: 'new@demo.com',
+    address: '1520 47th St, Brooklyn', neighborhood: 'Boro Park', status: 'incomplete', idsUploaded: { husband: false, wife: false }, freeBookingsUsed: 0 }); }
+
 // Without a Google Maps key everyone sits on the neighborhood center; put the demo houses on their real streets.
 await adb.doc(`families/${klein.uid}`).update({ location: { lat: 40.6357, lng: -73.9937 } });
 for (const id of weiss.ids) await adb.doc(`sitters/${id}`).update({ location: { lat: 40.6318, lng: -73.9880 } });

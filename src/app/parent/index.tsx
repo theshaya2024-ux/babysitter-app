@@ -8,11 +8,12 @@ import { db, functions } from '@/lib/firebase';
 import { dateLabel, dollars, timeLabel } from '@/lib/format';
 import { openStripeStep, useNow } from '@/lib/payments';
 import { errorText, useSession } from '@/lib/session';
+import { AlertsBox } from '@/ui/alerts';
 import { Button, Card, ErrorText, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
 
 interface Sitter { id: string; firstName: string; age: number; status: string; channel: string; maxWalkMinutes: number; minRateCents: number }
 interface Offer { id: string; sitterName: string; walkMinutes: number; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string } }
-interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean; problem?: unknown }
+interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean; problem?: unknown; sitterChannel?: string }
 interface Payouts { accountId?: string; ready?: boolean }
 
 const STATUS: Record<string, { text: string; tone: 'ok' | 'lamp' | 'bad' | 'muted' }> = {
@@ -79,6 +80,7 @@ export default function ParentHome() {
 
   return (
     <Screen home title="My daughters" subtitle="Jobs nearby, at the pay you choose.">
+      <AlertsBox uid={user.uid} />
       <ErrorText text={error} />
 
       {jobs.map((j) => (
@@ -87,9 +89,10 @@ export default function ParentHome() {
           <P>{j.familyName} · {j.address ?? ''}</P>
           <P muted>{timeLabel(j.startTime)} · {j.hours} hours · {dollars(j.sitterTotalCents)} to your account</P>
           {j.status === 'accepted' && <Button kind="dark" title={`${j.sitterName} arrived`} onPress={() => act('checkIn', j.id)} busy={busy === 'checkIn' + j.id} />}
-          {now >= j.startAt.toMillis() && (j.doneBySitter
-            ? <P muted>Marked finished. Waiting for the family to confirm.</P>
-            : <Button title={`${j.sitterName} finished`} onPress={() => act('confirmDone', j.id)} busy={busy === 'confirmDone' + j.id} />)}
+          {j.doneBySitter && <P muted>{j.sitterName} said she finished. Waiting for the family to confirm.</P>}
+          {/* Girls with a phone text 3 themselves; this button is only for a daughter who uses your app. */}
+          {!j.doneBySitter && now >= j.startAt.toMillis() && j.sitterChannel === 'app' && (
+            <Button title={`${j.sitterName} finished`} onPress={() => act('confirmDone', j.id)} busy={busy === 'confirmDone' + j.id} />)}
         </Card>
       ))}
 
