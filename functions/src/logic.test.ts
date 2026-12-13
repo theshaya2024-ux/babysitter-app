@@ -1,0 +1,110 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { quote, PriceError } from "./pricing";
+import { findMatches, dayOfWeek, SitterForMatch } from "./matching";
+import { walkingMinutes, NEIGHBORHOODS } from "./geo";
+import { parseReply, normalizePhone, sign, keyMatches, offerMessage } from "./gateway";
+import { localToDate, timeLabel, dateLabel } from "./time";
+
+test("free bookings: first two have no fee", () => {
+  const q0 = quote({ rateCents: 1500, hours: 4, feeMode: "on_top", freeBookingsUsed: 0 });
+  assert.equal(q0.isFreeBooking, true);
+  assert.equal(q0.familyTotalCents, 6000);
+  assert.equal(q0.sitterTotalCents, 6000);
+  assert.equal(q0.feeTotalCents, 0);
+  assert.equal(quote({ rateCents: 1500, hours: 4, feeMode: "on_top", freeBookingsUsed: 1 }).isFreeBooking, true);
+  assert.equal(quote({ rateCents: 1500, hours: 4, feeMode: "on_top", freeBookingsUsed: 2 }).isFreeBooking, false);
+});
+
+test("fee on top: girl gets $15, family pays $18 an hour", () => {
+  const q = quote({ rateCents: 1500, hours: 4, feeMode: "on_top", freeBookingsUsed: 5 });
+  assert.equal(q.sitterPerHourCents, 1500);
+  assert.equal(q.familyPerHourCents, 1800);
+  assert.equal(q.sitterTotalCents, 6000);
+  assert.equal(q.feeTotalCents, 1200);
+  assert.equal(q.familyTotalCents, 7200);
+});
+
+test("fee included: family pays $15, girl gets $12 an hour", () => {
+  const q = quote({ rateCents: 1500, hours: 4, feeMode: "included", freeBookingsUsed: 5 });
+  assert.equal(q.sitterPerHourCents, 1200);
+  assert.equal(q.familyTotalCents, 6000);
+  assert.equal(q.sitterTotalCents, 4800);
+  assert.equal(q.feeTotalCents, 1200);
+});
+
+test("half hours and bad input", () => {
+  assert.equal(quote({ rateCents: 1500, hours: 3.5, feeMode: "on_top", freeBookingsUsed: 9 }).familyTotalCents, 6300);
+  assert.throws(() => quote({ rateCents: 500, hours: 3, feeMode: "on_top", freeBookingsUsed: 0 }), PriceError);
+  assert.throws(() => quote({ rateCents: 1500, hours: 3.3, feeMode: "on_top", freeBookingsUsed: 0 }), PriceError);
+  assert.throws(() => quote({ rateCents: 1500, hours: 3, feeMode: "x" as never, freeBookingsUsed: 0 }), PriceError);
+});
+
+test("walking minutes are sensible", () => {
+  // About 5 avenue blocks in Boro Park (~1 km) should be roughly 15 minutes.
+  const m = walkingMinutes({ lat: 40.6339, lng: -73.9927 }, { lat: 40.6339 + 0.009, lng: -73.9927 });
+  assert.ok(m >= 13 && m <= 18, `got ${m}`);
+  assert.ok(walkingMinutes(NEIGHBORHOODS["Boro Park"], NEIGHBORHOODS.Williamsburg) > 60);
+});
+
+test("matching respects status, pay, days, distance and busy", () => {
+  const home = { lat: 40.6339, lng: -73.9927 };
+  const near = { lat: 40.6349, lng: -73.9927 }; // ~2 min
+  const mid = { lat: 40.6339 + 0.008, lng: -73.9927 }; // ~13 min
+  const base: SitterForMatch = { id: "a", parentId: "p", status: "approved", location: near, maxWalkMinutes: 10, minRateCents: 1200, days: [], channel: "text" };
+  const sitters: SitterForMatch[] = [
+    base,
+    { ...base, id: "pending", status: "pending" },
+    { ...base, id: "tooFar", location: mid, maxWalkMinutes: 10 },
+    { ...base, id: "farOk", location: mid, maxWalkMinutes: 20 },
+    { ...base, id: "tooExpensive", minRateCents: 2000 },
+    { ...base, id: "wrongDay", days: [1] },
+    { ...base, id: "busy" },
+  ];
+  const job = { location: home, sitterPerHourCents: 1500, day: 3 };
+  const ids = findMatches(job, sitters, new Set(["busy"])).map((m) => m.sitter.id);
+  assert.deepEqual(ids, ["a", "farOk"]);
+});
+
+test("day of week", () => {
+  assert.equal(dayOfWeek("2026-12-13"), 0); // Sunday
+  assert.equal(dayOfWeek("2026-12-16"), 3); // Wednesday
+});
+
+test("text replies are understood", () => {
+  assert.deepEqual(parseReply("1"), { action: "accept", jobCode: undefined });
+  assert.deepEqual(parseReply(" Yes "), { action: "accept", jobCode: undefined });
+  assert.deepEqual(parseReply("1 4821"), { action: "accept", jobCode: "4821" });
+  assert.equal(parseReply("2").action, "arrived");
+  assert.equal(parseReply("0").action, "decline");
+  assert.equal(parseReply("STOP").action, "stop");
+  assert.equal(parseReply("hello").action, "unknown");
+});
+
+test("phones and signatures", () => {
+  assert.equal(normalizePhone("(718) 555-0142"), "+17185550142");
+  assert.equal(normalizePhone("1-718-555-0142"), "+17185550142");
+  assert.equal(normalizePhone("555"), null);
+  assert.equal(sign("s", "1", "{}"), sign("s", "1", "{}"));
+  assert.notEqual(sign("s", "1", "{}"), sign("s", "2", "{}"));
+  assert.equal(keyMatches("abc", "abc"), true);
+  assert.equal(keyMatches("abc", "abd"), false);
+  assert.equal(keyMatches("abc", undefined), false);
+});
+
+test("offer text has what a girl needs and no address", () => {
+  const msg = offerMessage({ code: "4821", dateLabel: "tonight", startLabel: "7:00 PM", hours: 4, kids: 3, area: "Boro Park", sitterPerHourCents: 1500, sitterTotalCents: 6000 }, 8);
+  assert.match(msg, /8 minutes walk/);
+  assert.match(msg, /\$15 an hour, \$60 total/);
+  assert.match(msg, /Reply 1/);
+  assert.match(msg, /4821/);
+});
+
+test("New York times", () => {
+  assert.equal(localToDate("2026-12-16", "19:00").toISOString(), "2026-12-17T00:00:00.000Z"); // winter, UTC-5
+  assert.equal(localToDate("2026-07-01", "19:00").toISOString(), "2026-07-01T23:00:00.000Z"); // summer, UTC-4
+  assert.equal(timeLabel("19:30"), "7:30 PM");
+  assert.equal(timeLabel("00:15"), "12:15 AM");
+  assert.equal(dateLabel("2026-12-16", new Date("2026-12-16T20:00:00Z")), "tonight");
+  assert.equal(dateLabel("2026-12-17", new Date("2026-12-16T20:00:00Z")), "tomorrow");
+});

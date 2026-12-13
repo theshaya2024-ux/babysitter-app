@@ -1,0 +1,60 @@
+/** Shared display helpers. Prices themselves come from functions/src/pricing.ts (the server's rules). */
+export { quote, dollars, APP_FEE_PER_HOUR_CENTS, FREE_BOOKINGS } from '../../functions/src/pricing';
+export type { FeeMode } from '../../functions/src/pricing';
+export { NEIGHBORHOOD_NAMES } from '../../functions/src/geo';
+
+export function timeLabel(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function isoLocal(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function dateLabel(iso: string): string {
+  const today = new Date();
+  const tomorrow = new Date(today.getTime() + 86_400_000);
+  if (iso === isoLocal(today)) return 'Tonight';
+  if (iso === isoLocal(tomorrow)) return 'Tomorrow';
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return `${DAYS[dt.getDay()]} ${MONTHS[m - 1]} ${d}`;
+}
+
+/** The next n days as choices, for the booking screen. */
+export function nextDays(n = 14): { value: string; label: string }[] {
+  const out = [];
+  const now = new Date();
+  for (let i = 0; i < n; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    const iso = isoLocal(d);
+    out.push({ value: iso, label: dateLabel(iso) });
+  }
+  return out;
+}
+
+/** Start times every half hour from 8 AM to 11:30 PM. */
+export function startTimes(): { value: string; label: string }[] {
+  const out = [];
+  for (let m = 8 * 60; m <= 23 * 60 + 30; m += 30) {
+    const v = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    out.push({ value: v, label: timeLabel(v) });
+  }
+  return out;
+}
+
+export const WEEKDAYS = DAYS.map((label, value) => ({ value, label }));
+
+export const JOB_STATUS: Record<string, { text: string; tone: 'ok' | 'lamp' | 'bad' | 'muted' }> = {
+  open: { text: 'Looking for a babysitter', tone: 'lamp' },
+  accepted: { text: 'Babysitter coming', tone: 'ok' },
+  arrived: { text: 'Babysitter there', tone: 'ok' },
+  completed: { text: 'Finished', tone: 'muted' },
+  cancelled: { text: 'Cancelled', tone: 'bad' },
+  expired: { text: 'Nobody was free', tone: 'bad' },
+};

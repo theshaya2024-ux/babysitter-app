@@ -1,0 +1,75 @@
+/** Who is signed in, and whether they are a family, a father, or the admin. */
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+
+import { auth, db } from './firebase';
+
+export type Role = 'family' | 'parent';
+
+interface Session {
+  loading: boolean;
+  user: User | null;
+  role: Role | null;
+  isAdmin: boolean;
+  refresh: () => Promise<void>;
+  logOut: () => Promise<void>;
+}
+
+const Ctx = createContext<Session>({
+  loading: true, user: null, role: null, isAdmin: false, refresh: async () => {}, logOut: async () => {},
+});
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [role, setRole] = useState<Role | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  async function load(u: User | null) {
+    if (!u) { setRole(null); setIsAdmin(false); return; }
+    const [userDoc, adminDoc] = await Promise.all([
+      getDoc(doc(db, 'users', u.uid)).catch(() => null),
+      getDoc(doc(db, 'admins', u.uid)).catch(() => null),
+    ]);
+    setRole((userDoc?.data()?.role as Role) ?? null);
+    setIsAdmin(Boolean(adminDoc?.exists()));
+  }
+
+  useEffect(() => onAuthStateChanged(auth, async (u) => {
+    setUser(u);
+    await load(u);
+    setLoading(false);
+  }), []);
+
+  return (
+    <Ctx.Provider value={{
+      loading, user, role, isAdmin,
+      refresh: () => load(auth.currentUser),
+      logOut: () => signOut(auth),
+    }}>
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+export const useSession = () => useContext(Ctx);
+
+/** Friendly text for Firebase and server errors. */
+export function errorText(e: unknown): string {
+  const code = (e as { code?: string })?.code ?? '';
+  const message = (e as { message?: string })?.message ?? '';
+  const map: Record<string, string> = {
+    'auth/invalid-credential': 'Wrong email or password.',
+    'auth/wrong-password': 'Wrong email or password.',
+    'auth/user-not-found': 'No account with that email. Sign up first.',
+    'auth/email-already-in-use': 'An account with this email already exists. Sign in instead.',
+    'auth/weak-password': 'Pick a password with at least 6 characters.',
+    'auth/invalid-email': 'That email address doesn’t look right.',
+    'auth/network-request-failed': 'No internet connection. Try again.',
+    'permission-denied': 'You don’t have permission to do that.',
+  };
+  if (map[code]) return map[code];
+  if (code.startsWith('functions/') && message) return message; // the server already wrote a friendly message
+  return 'Something went wrong. Try again.';
+}
