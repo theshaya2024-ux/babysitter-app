@@ -22,6 +22,7 @@ import { quote, FeeMode, PriceError } from "./pricing";
 import { findMatches, dayOfWeek, SitterForMatch } from "./matching";
 import { LatLng, NEIGHBORHOODS } from "./geo";
 import * as gw from "./gateway";
+import { statsDelta } from "./stats";
 import { dateLabel, isHhmm, isIsoDate, localToDate, nowLabel, timeLabel, todayLocal } from "./time";
 
 initializeApp();
@@ -337,10 +338,11 @@ export const completeJob = onCall(async (req: CallableRequest<{ jobId: string }>
 
 export const cancelJob = onCall(async (req: CallableRequest<{ jobId: string }>) => {
   const uid = requireAuth(req);
+  const admin = await isAdmin(uid); // the admin app may cancel any job
   const jobRef = db.doc(`jobs/${String(req.data?.jobId ?? "")}`);
   await db.runTransaction(async (tx) => {
     const job = (await tx.get(jobRef)).data() as JobDoc | undefined;
-    if (!job || job.familyId !== uid) throw new HttpsError("permission-denied", "Not your job.");
+    if (!job || (job.familyId !== uid && !admin)) throw new HttpsError("permission-denied", "Not your job.");
     if (!["open", "accepted"].includes(job.status)) throw new HttpsError("failed-precondition", "This job can't be cancelled now.");
     const offers = await tx.get(db.collection("offers").where("jobId", "==", jobRef.id).where("status", "in", ["sent", "accepted"]));
     tx.update(jobRef, { status: "cancelled", cancelledAt: FieldValue.serverTimestamp() });
@@ -460,4 +462,22 @@ export const reviewSitter = onCall(async (req: CallableRequest<{ sitterId: strin
   if (!(await ref.get()).exists) throw new HttpsError("not-found", "Babysitter not found.");
   await ref.update({ status: approve ? "approved" : "blocked", reviewedAt: FieldValue.serverTimestamp() });
   return { ok: true };
+});
+
+// ---------- running totals for the admin app ----------
+/** Keep the admin counters up to date. Each change is counted once, even if Firebase retries. */
+export const jobStats = onDocumentWritten({ document: "jobs/{id}", retry: true }, async (event) => {
+  const delta = statsDelta(event.data?.before.data(), event.data?.after.data());
+  if (!delta) return;
+  const day = todayLocal();
+  const inc = (c: Record<string, number | undefined>) =>
+    Object.fromEntries(Object.entries(c).map(([k, v]) => [k, FieldValue.increment(v ?? 0)]));
+  const mark = db.doc(`statsEvents/${event.id}`);
+  await db.runTransaction(async (tx) => {
+    if ((await tx.get(mark)).exists) return;
+    tx.set(mark, { at: FieldValue.serverTimestamp(), expireAt: Timestamp.fromMillis(Date.now() + 7 * 864e5) });
+    const body = { ...inc(delta.totals as Record<string, number>), byArea: { [delta.area]: inc(delta.byArea as Record<string, number>) } };
+    tx.set(db.doc(`statsDays/${day}`), { day, ...body }, { merge: true });
+    tx.set(db.doc("stats/all"), body, { merge: true });
+  });
 });

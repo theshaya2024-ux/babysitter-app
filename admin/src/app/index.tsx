@@ -1,0 +1,160 @@
+/** Overview: how many jobs came up, how many were taken, how much money came in. */
+import { collection, doc, getCountFromServer, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { useEffect, useMemo, useState } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+
+import { db } from '@/lib/firebase';
+import { count, Counters, dayNum, money, shortDate, takeRate, todayNY } from '@/lib/format';
+import { Grid, Page, Panel, Row, Stat, Tabs, Txt } from '@/ui/kit';
+import { c, f } from '@/ui/theme';
+
+type Period = 'today' | '7' | '30' | 'all';
+type Day = Counters & { day: string; byArea?: Record<string, Counters> };
+const KEYS: (keyof Counters)[] = ['posted', 'taken', 'completed', 'cancelled', 'expired', 'freeBookings', 'grossCents', 'feeCents', 'sitterCents'];
+
+function sum(days: (Counters & { byArea?: Record<string, Counters> })[]) {
+  const t: Counters = {};
+  const areas: Record<string, Counters> = {};
+  for (const d of days) {
+    for (const k of KEYS) t[k] = (t[k] ?? 0) + (d[k] ?? 0);
+    for (const [a, v] of Object.entries(d.byArea ?? {})) {
+      areas[a] ??= {};
+      for (const k of KEYS) areas[a][k] = (areas[a][k] ?? 0) + (v[k] ?? 0);
+    }
+  }
+  return { t, areas };
+}
+
+export default function Overview() {
+  const [period, setPeriod] = useState<Period>('30');
+  const [days, setDays] = useState<Day[]>([]);
+  const [all, setAll] = useState<Day | null>(null);
+  const [live, setLive] = useState({ open: 0, onWay: 0, there: 0 });
+  const [people, setPeople] = useState<Record<string, number>>({});
+  const { width } = useWindowDimensions();
+
+  useEffect(() => {
+    const a = onSnapshot(query(collection(db, 'statsDays'), where('day', '>=', todayNY(-29)), orderBy('day')), (q) => setDays(q.docs.map((d) => d.data() as Day)));
+    const b = onSnapshot(doc(db, 'stats', 'all'), (d) => setAll((d.data() as Day) ?? null));
+    const lv = onSnapshot(query(collection(db, 'jobs'), where('status', 'in', ['open', 'accepted', 'arrived'])), (q) => {
+      const st = q.docs.map((d) => d.data().status as string);
+      setLive({ open: st.filter((x) => x === 'open').length, onWay: st.filter((x) => x === 'accepted').length, there: st.filter((x) => x === 'arrived').length });
+    });
+    const counts: [string, string, string?][] = [
+      ['familiesVerified', 'families', 'verified'], ['familiesPending', 'families', 'pending'],
+      ['girlsApproved', 'sitters', 'approved'], ['girlsPending', 'sitters', 'pending'], ['fathers', 'parents'],
+    ];
+    Promise.all(counts.map(async ([key, col, status]) => {
+      const q = status ? query(collection(db, col), where('status', '==', status)) : collection(db, col);
+      return [key, (await getCountFromServer(q)).data().count] as const;
+    })).then((r) => setPeople(Object.fromEntries(r))).catch(() => {});
+    return () => { a(); b(); lv(); };
+  }, []);
+
+  const { t, areas } = useMemo(() => {
+    if (period === 'all') return sum(all ? [all] : []);
+    const from = todayNY(period === 'today' ? 0 : period === '7' ? -6 : -29);
+    return sum(days.filter((d) => d.day >= from));
+  }, [period, days, all]);
+
+  const chartDays = width < 700 ? 14 : 30;
+  const series = Array.from({ length: chartDays }, (_, i) => {
+    const day = todayNY(i - chartDays + 1);
+    const d = days.find((x) => x.day === day);
+    return { day, posted: d?.posted ?? 0, taken: d?.taken ?? 0 };
+  });
+  const max = Math.max(1, ...series.map((x) => x.posted));
+  const periodName = { today: 'today', '7': 'in the last 7 days', '30': 'in the last 30 days', all: 'since the start' }[period];
+
+  return (
+    <Page title="Overview" right={<Tabs value={period} onChange={setPeriod} options={[
+      { value: 'today', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: 'all', label: 'All time' },
+    ]} />}>
+      <View style={s.lead}>
+        <Text style={s.leadBig}>{count(t.posted)} jobs came up {periodName}</Text>
+        <Text style={s.leadSmall}>{count(t.taken)} were taken ({takeRate(t)}%), {count(t.completed)} finished. Families paid {money(t.grossCents)}; your fees were {money(t.feeCents)}.</Text>
+      </View>
+
+      <Grid>
+        <Stat label="Jobs came up" value={count(t.posted)} sub={`${count(t.freeBookings)} free bookings`} />
+        <Stat label="Taken by a girl" value={count(t.taken)} sub={`${takeRate(t)}% of jobs`} color={c.tealDeep} />
+        <Stat label="Finished" value={count(t.completed)} sub={`${count((t.cancelled ?? 0))} cancelled · ${count(t.expired)} nobody free`} />
+        <Stat label="Money in" value={money(t.grossCents)} sub="paid by families" />
+        <Stat label="Your fees" value={money(t.feeCents)} sub="$3 an hour" color={c.coral} />
+        <Stat label="Paid to girls" value={money(t.sitterCents)} sub="to fathers’ accounts" />
+      </Grid>
+
+      <Panel title={`Jobs per day, last ${chartDays} days`} right={<Row style={{ gap: 14 }}><Key color={c.line} text="Came up" /><Key color={c.teal} text="Taken" /></Row>}>
+        <View style={s.chart}>
+          {series.map((d, i) => (
+            <View key={d.day} style={s.col} accessibilityLabel={`${shortDate(d.day)}: ${d.posted} came up, ${d.taken} taken`}>
+              <Text style={s.colVal}>{d.posted || ''}</Text>
+              <View style={[s.bar, { height: Math.max(2, (d.posted / max) * 150) }]}>
+                <View style={[s.barTaken, { height: d.posted ? `${(d.taken / d.posted) * 100}%` : 0 }]} />
+              </View>
+              <Text style={s.colDay}>{i % (chartDays > 14 ? 3 : 2) === (chartDays - 1) % (chartDays > 14 ? 3 : 2) ? dayNum(d.day) : ''}</Text>
+            </View>
+          ))}
+        </View>
+      </Panel>
+
+      <View style={s.two}>
+        <Panel title="Right now" style={{ flex: 1, minWidth: 260 }}>
+          <LiveRow color={c.sun} label="Looking for a babysitter" n={live.open} />
+          <LiveRow color={c.teal} label="Girls on the way" n={live.onWay} />
+          <LiveRow color={c.plum} label="Girls at a family now" n={live.there} />
+        </Panel>
+        <Panel title="People" style={{ flex: 1, minWidth: 260 }}>
+          <LiveRow color={c.coral} label="Families approved" n={people.familiesVerified ?? 0} />
+          <LiveRow color={c.sun} label="Families waiting for a check" n={people.familiesPending ?? 0} />
+          <LiveRow color={c.teal} label="Girls approved" n={people.girlsApproved ?? 0} />
+          <LiveRow color={c.sun} label="Girls waiting for approval" n={people.girlsPending ?? 0} />
+          <LiveRow color={c.plum} label="Fathers signed up" n={people.fathers ?? 0} />
+        </Panel>
+      </View>
+
+      <Panel title={`By neighborhood, ${periodName}`}>
+        <View style={s.tr}>
+          <Text style={[s.th, { flex: 2 }]}>Area</Text><Text style={s.th}>Came up</Text><Text style={s.th}>Taken</Text><Text style={s.th}>Money in</Text>
+        </View>
+        {Object.entries(areas).sort((a, b) => (b[1].posted ?? 0) - (a[1].posted ?? 0)).map(([name, v]) => (
+          <View key={name} style={s.tr}>
+            <Text style={[s.td, { flex: 2, fontFamily: f.semi }]}>{name}</Text>
+            <Text style={s.td}>{count(v.posted)}</Text>
+            <Text style={s.td}>{count(v.taken)} <Text style={{ color: c.muted }}>({takeRate(v)}%)</Text></Text>
+            <Text style={s.td}>{money(v.grossCents)}</Text>
+          </View>
+        ))}
+        {Object.keys(areas).length === 0 ? <Txt muted>No jobs in this time.</Txt> : null}
+      </Panel>
+    </Page>
+  );
+}
+
+function Key({ color, text }: { color: string; text: string }) {
+  return <Row style={{ gap: 6 }}><View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: color }} /><Txt size={13} muted>{text}</Txt></Row>;
+}
+function LiveRow({ color, label, n }: { color: string; label: string; n: number }) {
+  return (
+    <Row style={{ flexWrap: 'nowrap' }}>
+      <Row style={{ gap: 10, flexShrink: 1 }}><View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }} /><Txt>{label}</Txt></Row>
+      <Text style={{ fontFamily: f.heavy, fontSize: 20, color: c.ink, fontVariant: ['tabular-nums'] }}>{count(n)}</Text>
+    </Row>
+  );
+}
+
+const s = StyleSheet.create({
+  lead: { backgroundColor: c.plum, borderRadius: 18, padding: 22, gap: 6 },
+  leadBig: { fontFamily: f.heavy, fontSize: 26, color: '#fff', letterSpacing: -0.5 },
+  leadSmall: { fontFamily: f.regular, fontSize: 16, lineHeight: 23, color: '#cfe0d6' },
+  chart: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
+  col: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
+  colVal: { fontFamily: f.semi, fontSize: 11, color: c.muted, marginBottom: 2 },
+  bar: { width: '100%', maxWidth: 26, backgroundColor: c.line, borderRadius: 5, justifyContent: 'flex-end', overflow: 'hidden' },
+  barTaken: { width: '100%', backgroundColor: c.teal },
+  colDay: { fontFamily: f.medium, fontSize: 11, color: c.muted, marginTop: 4, height: 14 },
+  two: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  tr: { flexDirection: 'row', paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: c.soft, gap: 8 },
+  th: { flex: 1, fontFamily: f.semi, fontSize: 13, color: c.muted },
+  td: { flex: 1, fontFamily: f.regular, fontSize: 15, color: c.ink, fontVariant: ['tabular-nums'] },
+});

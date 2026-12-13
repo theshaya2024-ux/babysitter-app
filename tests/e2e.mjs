@@ -137,6 +137,14 @@ console.log('8. STOP');
 await gateway({ phone: '7185550142', text: 'STOP' });
 ok((await adb.doc(`sitters/${s1.id}`).get()).data().status === 'paused', 'STOP pauses her messages');
 
+console.log('9. Admin totals');
+const totals = await until(async () => { const d = (await adb.doc('stats/all').get()).data(); return d?.posted === 5 && d; });
+ok(totals && totals.posted === 5 && totals.taken === 1 && totals.completed === 1 && totals.cancelled === 1, 'counted 5 jobs posted, 1 taken, 1 finished, 1 cancelled');
+ok(totals && totals.grossCents === 4500 && (totals.feeCents ?? 0) === 0, 'money in $45, fee $0 (free booking)');
+ok(totals && totals.byArea?.['Boro Park']?.posted === 5, 'counted by neighborhood');
+await denied(getDoc(doc(fam.db, 'stats', 'all')), 'families cannot see the totals');
+ok((await getDoc(doc(adm.db, 'stats', 'all'))).exists(), 'admin can see the totals');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 server.close();
 await Promise.all(adminApp.getApps().map((a) => adminApp.deleteApp(a)));

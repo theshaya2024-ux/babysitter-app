@@ -5,6 +5,7 @@ import { findMatches, dayOfWeek, SitterForMatch } from "./matching";
 import { walkingMinutes, NEIGHBORHOODS } from "./geo";
 import { parseReply, normalizePhone, sign, keyMatches, offerMessage } from "./gateway";
 import { localToDate, timeLabel, dateLabel } from "./time";
+import { statsDelta, takeRate } from "./stats";
 
 test("free bookings: first two have no fee", () => {
   const q0 = quote({ rateCents: 1500, hours: 4, feeMode: "on_top", freeBookingsUsed: 0 });
@@ -107,4 +108,20 @@ test("New York times", () => {
   assert.equal(timeLabel("00:15"), "12:15 AM");
   assert.equal(dateLabel("2026-12-16", new Date("2026-12-16T20:00:00Z")), "tonight");
   assert.equal(dateLabel("2026-12-17", new Date("2026-12-16T20:00:00Z")), "tomorrow");
+});
+
+
+test("stats: a job's life adds up", () => {
+  const job = { neighborhood: "Boro Park", isFreeBooking: false, familyTotalCents: 7200, feeTotalCents: 1200, sitterTotalCents: 6000 };
+  assert.deepEqual(statsDelta(undefined, { ...job, status: "open" })?.totals, { posted: 1 });
+  assert.deepEqual(statsDelta({ ...job, status: "open" }, { ...job, status: "accepted" })?.totals, { taken: 1 });
+  assert.equal(statsDelta({ ...job, status: "accepted" }, { ...job, status: "arrived" }), null);
+  const done = statsDelta({ ...job, status: "arrived" }, { ...job, status: "completed" });
+  assert.deepEqual(done?.totals, { completed: 1, grossCents: 7200, feeCents: 1200, sitterCents: 6000 });
+  assert.equal(done?.area, "Boro Park");
+  assert.deepEqual(statsDelta(undefined, { ...job, status: "open", isFreeBooking: true })?.totals, { posted: 1, freeBookings: 1 });
+  assert.deepEqual(statsDelta({ ...job, status: "open" }, { ...job, status: "expired" })?.totals, { expired: 1 });
+  assert.equal(statsDelta({ ...job, status: "open" }, { ...job, status: "open" }), null);
+  assert.equal(takeRate({ posted: 8, taken: 6 }), 75);
+  assert.equal(takeRate({}), 0);
 });

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { db, functions } from '@/lib/firebase';
 import { dateLabel, dollars, JOB_STATUS, timeLabel } from '@/lib/format';
 import { errorText } from '@/lib/session';
-import { Button, Card, ErrorText, H1, H2, Loading, MoneyLine, P, Pill, Row, Screen } from '@/ui/kit';
+import { Button, Card, ErrorText, H2, Loading, MoneyLine, P, Pill, Screen } from '@/ui/kit';
 
 interface Job {
   date: string; startTime: string; hours: number; kids: number; status: string; offersSent: number;
@@ -33,8 +33,8 @@ export default function FamilyJob() {
   const st = JOB_STATUS[job.status] ?? { text: job.status, tone: 'muted' as const };
 
   return (
-    <Screen>
-      <Row><H1>{dateLabel(job.date)}</H1><Pill text={st.text} tone={st.tone} /></Row>
+    <Screen title={dateLabel(job.date)}>
+      <Pill text={st.text} tone={st.tone} />
       <P muted>{timeLabel(job.startTime)} · {job.hours} hours · {job.kids} {job.kids === 1 ? 'child' : 'children'}</P>
 
       {job.status === 'open' && (

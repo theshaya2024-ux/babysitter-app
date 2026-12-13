@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { db } from '@/lib/firebase';
 import { NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Choice, ErrorText, Field, H1, Loading, P, Screen } from '@/ui/kit';
+import { Button, Choice, ErrorText, Field, Loading, P, Screen } from '@/ui/kit';
 
 /** The father's details. His address is used to work out how far his daughters walk. */
 export default function ParentProfile() {
@@ -44,8 +44,7 @@ export default function ParentProfile() {
   }
 
   return (
-    <Screen>
-      <H1>Your details</H1>
+    <Screen title="Your details">
       <P muted>You manage everything for your daughters: their settings, their jobs and their pay. We text you whenever one of them takes a job or arrives.</P>
       <Field label="Your full name" value={name} onChangeText={setName} />
       <Field label="Your phone (for updates)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" />

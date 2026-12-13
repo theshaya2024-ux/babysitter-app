@@ -6,7 +6,7 @@ import { Pressable } from 'react-native';
 import { db } from '@/lib/firebase';
 import { dateLabel, dollars, FREE_BOOKINGS, JOB_STATUS, timeLabel } from '@/lib/format';
 import { useSession } from '@/lib/session';
-import { Button, Card, H1, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
+import { Button, Card, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
 
 interface Family { status: string; familyName?: string; freeBookingsUsed?: number; reviewNote?: string }
 interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName?: string | null; familyTotalCents: number }
@@ -34,9 +34,7 @@ export default function FamilyHome() {
   const freeLeft = Math.max(0, FREE_BOOKINGS - (family.freeBookingsUsed ?? 0));
 
   return (
-    <Screen>
-      <H1>{family.familyName ? `${family.familyName} family` : 'My family'}</H1>
-
+    <Screen home title={family.familyName ? `${family.familyName} family` : 'My family'} subtitle="A babysitter is a few taps away.">
       {family.status === 'verified' && (
         <Card tone="ok">
           <Row><H2>You’re verified</H2><Pill text="✓ Verified" tone="ok" /></Row>

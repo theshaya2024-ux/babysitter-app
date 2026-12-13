@@ -6,8 +6,8 @@ import { Pressable, Text, View } from 'react-native';
 import { db } from '@/lib/firebase';
 import { WEEKDAYS } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Card, Choice, ErrorText, Field, H1, Loading, MultiChoice, P, Screen, Stepper } from '@/ui/kit';
-import { colors } from '@/ui/theme';
+import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Screen, Stepper } from '@/ui/kit';
+import { colors, fonts } from '@/ui/theme';
 
 type Channel = 'text' | 'call' | 'app';
 
@@ -69,8 +69,7 @@ export default function Daughter() {
   }
 
   return (
-    <Screen>
-      <H1>{id ? firstName || 'Daughter' : first ? 'Add your first daughter' : 'Add a daughter'}</H1>
+    <Screen title={id ? firstName || 'Daughter' : first ? 'Add your first daughter' : 'Add a daughter'}>
       <Field label="Her first name" value={firstName} onChangeText={setFirstName} />
       <Stepper label="Age" value={age} onChange={setAge} min={14} max={25} />
       <Choice<Channel> label="How should she get job alerts?" value={channel} onChange={setChannel} options={[
@@ -92,7 +91,7 @@ export default function Daughter() {
           <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: consent ? colors.ok : colors.line, backgroundColor: consent ? colors.ok : colors.panel, alignItems: 'center', justifyContent: 'center' }}>
             {consent ? <Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text> : null}
           </View>
-          <Text style={{ flex: 1, color: colors.text, lineHeight: 21 }}>I am her parent. I agree that she may babysit through Babysitter.com, that I get her job updates, and that her pay goes to my bank account.</Text>
+          <Text style={{ flex: 1, color: colors.text, lineHeight: 22, fontFamily: fonts.semi, fontSize: 15 }}>I am her parent. I agree that she may babysit through Babysitter.com, that I get her job updates, and that her pay goes to my bank account.</Text>
         </Pressable>
       )}
 

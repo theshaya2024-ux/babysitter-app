@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { db, functions } from '@/lib/firebase';
 import { APP_FEE_PER_HOUR_CENTS, dollars, FeeMode, nextDays, quote, startTimes } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Card, Choice, ErrorText, Field, H1, MoneyLine, P, Screen, Stepper } from '@/ui/kit';
+import { Button, Card, Choice, ErrorText, Field, MoneyLine, P, Screen, Stepper } from '@/ui/kit';
 
 /** Booking form. The price shown here is recomputed by the server with the same rules. */
 export default function Book() {
@@ -42,8 +42,7 @@ export default function Book() {
   }
 
   return (
-    <Screen>
-      <H1>Book a babysitter</H1>
+    <Screen title="Book a babysitter">
       <Choice label="Date" options={days} value={date} onChange={setDate} wrap={false} />
       <Choice label="Start time" options={times} value={start} onChange={setStart} wrap={false} />
       <Stepper label="How many hours" value={hours} onChange={setHours} min={1} max={12} step={0.5} format={(v) => `${v} h`} />

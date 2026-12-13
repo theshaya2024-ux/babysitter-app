@@ -92,6 +92,11 @@ service cloud.firestore {
       allow write: if false; // server only
     }
 
+    // Running totals for the admin app (written by the server only).
+    match /stats/{id} { allow read: if isAdmin(); allow write: if false; }
+    match /statsDays/{day} { allow read: if isAdmin(); allow write: if false; }
+    match /statsEvents/{id} { allow read, write: if false; }
+
     // Messages waiting for / sent to the phone-text company.
     match /outbox/{id} {
       allow read: if isAdmin();

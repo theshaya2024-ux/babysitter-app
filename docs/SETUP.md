@@ -37,12 +37,41 @@ Put the phone company's URL in `functions/.env` (leave it empty until you have o
 GATEWAY_OUTBOUND_URL=https://their-system.example.com/babysitter
 ```
 
-Build the website and deploy everything:
+Connect the two websites (one time). In Firebase console → Hosting, add a second site called
+something like `babysitter-admin`, then:
+
+```bash
+firebase target:apply hosting public <your-main-site-id>
+firebase target:apply hosting admin babysitter-admin
+```
+
+Build both websites and deploy everything:
 
 ```bash
 npx expo export -p web
+npm --prefix admin install
+cp .env admin/.env
+(cd admin && npx expo export -p web)
 firebase deploy
 ```
+
+## Two apps, one database
+
+| App | Folder | Who uses it | Web address |
+|---|---|---|---|
+| Public app | `/` (src) | families and fathers | babysitter.com |
+| Admin app | `admin/` | you and your staff only | admin.babysitter.com |
+
+Both talk to the same Firebase project. The admin app only lets in people listed in `admins`.
+Its numbers come from small running-total documents (`stats/all`, `statsDays/<date>`) that the
+server updates on every booking, so the dashboard stays fast even with many thousands of jobs.
+
+## Safety settings to switch on in the Firebase console
+
+1. **Firestore → Disaster recovery**: turn on daily backups and point-in-time recovery.
+2. **Firestore → Time-to-live**: add a policy on collection `statsEvents`, field `expireAt` (cleans up old bookkeeping).
+3. **Authentication → Settings**: turn on email enumeration protection.
+4. **App Check** (later, before launch): blocks fake copies of the app from using your database.
 
 ## 3. Make yourself admin
 
@@ -57,6 +86,10 @@ Firebase console → **Hosting → Add custom domain** → `babysitter.com` → 
 at your domain company.
 
 ## 5. Phone apps (Play Store / App Store)
+
+Two apps go to the stores: the public app (from this folder) and, if you want it on your phone, the admin app
+(run the same commands inside `admin/`). The admin app can also be kept off the stores and used only as a website.
+
 
 ```bash
 npm install -g eas-cli

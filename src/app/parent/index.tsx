@@ -7,7 +7,7 @@ import { Pressable } from 'react-native';
 import { db, functions } from '@/lib/firebase';
 import { dateLabel, dollars, timeLabel } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Card, ErrorText, H1, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
+import { Button, Card, ErrorText, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
 
 interface Sitter { id: string; firstName: string; age: number; status: string; channel: string; maxWalkMinutes: number; minRateCents: number }
 interface Offer { id: string; sitterName: string; walkMinutes: number; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string } }
@@ -64,8 +64,7 @@ export default function ParentHome() {
   }
 
   return (
-    <Screen>
-      <H1>My daughters</H1>
+    <Screen home title="My daughters" subtitle="Jobs nearby, at the pay you choose.">
       <ErrorText text={error} />
 
       {jobs.map((j) => (

@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { auth } from '@/lib/firebase';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Card, ErrorText, Field, H1, P, Screen } from '@/ui/kit';
+import { Button, Card, ErrorText, Field, P, Screen } from '@/ui/kit';
 
 export default function SignIn() {
   const { refresh } = useSession();
@@ -29,8 +29,7 @@ export default function SignIn() {
   }
 
   return (
-    <Screen>
-      <H1>Welcome back</H1>
+    <Screen title="Welcome back">
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
       <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" onSubmitEditing={go} />
       <ErrorText text={error} />

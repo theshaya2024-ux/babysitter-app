@@ -99,6 +99,33 @@ await wait(500);
 await gateway('7185550142', '1');
 await klein.call('createJob', { date: plus(2), startTime: '20:30', hours: 3, kids: 2, rateCents: 1800, feeMode: 'included' });
 await wait(3000);
+
+// Sample history for the admin dashboard: 29 earlier days of made-up totals.
+{
+  const { FieldValue } = require('firebase-admin/firestore');
+  const r = (() => { let x = 11; return () => ((x = (x * 16807) % 2147483647) - 1) / 2147483646; })();
+  const areas = { 'Boro Park': 1, Williamsburg: 0.8, Flatbush: 0.45, Monsey: 0.5, Lakewood: 0.6, 'Five Towns': 0.25, 'Staten Island': 0.15 };
+  const all = {}; const allAreas = {};
+  for (let i = 29; i >= 1; i--) {
+    const day = new Date(Date.now() - i * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    const weekend = [4, 6].includes(new Date(day + 'T12:00:00').getDay()); // Thursday & motzei Shabbos are busy
+    const doc = { day, byArea: {} };
+    for (const [area, w] of Object.entries(areas)) {
+      const posted = Math.round(w * (weekend ? 14 : 6) * (0.6 + r() * 0.8));
+      const taken = Math.round(posted * (0.72 + r() * 0.22));
+      const completed = Math.max(0, taken - Math.round(r() * 1.4));
+      const avg = 6200 + Math.round(r() * 2400);
+      const a = { posted, taken, completed, cancelled: Math.round(r() * 1.2), expired: posted - taken,
+        grossCents: completed * avg, feeCents: completed * 1050, sitterCents: completed * (avg - 1050) };
+      doc.byArea[area] = a;
+      for (const [k, v] of Object.entries(a)) { doc[k] = (doc[k] ?? 0) + v; all[k] = (all[k] ?? 0) + v; allAreas[area] ??= {}; allAreas[area][k] = (allAreas[area][k] ?? 0) + v; }
+    }
+    doc.freeBookings = Math.round(r() * 3); all.freeBookings = (all.freeBookings ?? 0) + doc.freeBookings;
+    await adb.doc(`statsDays/${day}`).set(doc);
+  }
+  const inc = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, FieldValue.increment(v)]));
+  await adb.doc('stats/all').set({ ...inc(all), byArea: Object.fromEntries(Object.entries(allAreas).map(([a, v]) => [a, inc(v)])) }, { merge: true });
+}
 const texts = (await adb.collection('outbox').orderBy('createdAt').get()).docs.map((d) => d.data()).filter((m) => m.to.phone === '+17185550142' || m.to.phone === '+17185550143');
 console.log(JSON.stringify({ texts: texts.map((m) => ({ to: m.to, type: m.type, message: m.message })) }));
 await browser.close();

@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Babysitter Admin",
+    "slug": "babysitter-admin",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "scheme": "babysitter-admin",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "com.babysitter.admin" },
+    "android": { "package": "com.babysitter.admin" },
+    "web": { "output": "single", "favicon": "./assets/favicon.png" },
+    "plugins": ["expo-router"],
+    "experiments": { "typedRoutes": true }
+  }
+}

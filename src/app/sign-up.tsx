@@ -5,7 +5,7 @@ import { useState } from 'react';
 
 import { auth, db } from '@/lib/firebase';
 import { errorText, Role, useSession } from '@/lib/session';
-import { Button, Choice, ErrorText, Field, H1, P, Screen } from '@/ui/kit';
+import { Button, Choice, ErrorText, Field, P, Screen } from '@/ui/kit';
 
 /** Step 1 for everyone: an account. Step 2 (details) depends on the side they picked. */
 export default function SignUp() {
@@ -30,8 +30,7 @@ export default function SignUp() {
   }
 
   return (
-    <Screen>
-      <H1>Create your account</H1>
+    <Screen title="Create your account">
       <Choice label="I am" value={role} onChange={setRole}
         options={[{ value: 'family', label: 'A family that needs a babysitter' }, { value: 'parent', label: 'A father signing up my daughter' }]} />
       <Field label="Your full name" value={name} onChangeText={setName} autoComplete="name" />

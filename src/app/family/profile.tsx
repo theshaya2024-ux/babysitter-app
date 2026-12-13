@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { db, storage } from '@/lib/firebase';
 import { NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
-import { Button, Card, Choice, ErrorText, Field, H1, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
+import { Button, Card, Choice, ErrorText, Field, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
 
 type Who = 'husband' | 'wife';
 
@@ -94,8 +94,7 @@ export default function FamilyProfile() {
   }
 
   return (
-    <Screen>
-      <H1>Family details</H1>
+    <Screen title="Family details">
       {locked && <Card tone="ok"><P>You’re approved. To change your address, contact us.</P></Card>}
       <Field label="Family name" placeholder="Weiss" value={familyName} onChangeText={setFamilyName} />
       <Field label="Husband’s full name" value={husbandName} onChangeText={setHusband} />

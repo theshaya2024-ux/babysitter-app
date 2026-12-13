@@ -1,29 +1,59 @@
-/** Small set of building blocks used on every screen. */
+/** Building blocks used on every screen of the public app. */
+import { router } from 'expo-router';
 import { ReactNode } from 'react';
 import {
-  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle,
+  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, TextStyle, View, ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors, maxWidth, radius, space } from './theme';
+import { Scene } from './scene';
+import { bodyFont, colors, fonts, maxWidth, radius, space } from './theme';
 
-export function Screen({ children, scroll = true }: { children: ReactNode; scroll?: boolean }) {
-  const inner = <View style={s.inner}>{children}</View>;
+/**
+ * A page: the evening street on top with the title on it, then a cream sheet with the content.
+ * `home` hides the back arrow; `tall` makes the street bigger (welcome page).
+ */
+export function Screen({ children, title, subtitle, home, tall, scroll = true }: {
+  children: ReactNode; title?: ReactNode; subtitle?: ReactNode; home?: boolean; tall?: boolean; scroll?: boolean;
+}) {
+  const insets = useSafeAreaInsets();
+  const sceneH = (tall ? 340 : title ? (subtitle ? 236 : 210) : 120) + insets.top;
+  const content = (
+    <>
+      <View style={{ height: sceneH }}>
+        <View style={StyleSheet.absoluteFill}><Scene height={sceneH} /></View>
+        <View style={[s.heroInner, { paddingTop: insets.top + 10 }]}>
+          <View style={s.heroTop}>
+            {!home && router.canGoBack() ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.back}>
+                <Text style={s.backText}>‹</Text>
+              </Pressable>
+            ) : <Text style={s.brand}>Babysitter.com</Text>}
+          </View>
+          {title ? <Text style={[s.title, tall && s.titleTall]} accessibilityRole="header">{title}</Text> : null}
+          {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
+        </View>
+      </View>
+      <View style={s.sheet}><View style={s.inner}>{children}</View></View>
+    </>
+  );
   return (
     <SafeAreaView style={s.screen} edges={['bottom', 'left', 'right']}>
-      {scroll ? <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">{inner}</ScrollView> : inner}
+      {scroll ? <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">{content}</ScrollView> : content}
     </SafeAreaView>
   );
 }
 
 export function H1({ children }: { children: ReactNode }) { return <Text style={s.h1} accessibilityRole="header">{children}</Text>; }
 export function H2({ children }: { children: ReactNode }) { return <Text style={s.h2} accessibilityRole="header">{children}</Text>; }
-export function P({ children, muted, style }: { children: ReactNode; muted?: boolean; style?: object }) {
-  return <Text style={[s.p, muted && s.muted, style]}>{children}</Text>;
+export function P({ children, muted, style }: { children: ReactNode; muted?: boolean; style?: TextStyle }) {
+  const f = StyleSheet.flatten(style) ?? {};
+  return <Text style={[s.p, muted && s.muted, style, { fontFamily: bodyFont(f.fontWeight), fontWeight: undefined }]}>{children}</Text>;
 }
 
-export function Card({ children, tone, style }: { children: ReactNode; tone?: 'lamp' | 'ok' | 'bad'; style?: ViewStyle }) {
-  const t = tone === 'lamp' ? s.cardLamp : tone === 'ok' ? s.cardOk : tone === 'bad' ? s.cardBad : null;
+type Tone = 'lamp' | 'ok' | 'bad' | 'coral' | 'plum';
+export function Card({ children, tone, style }: { children: ReactNode; tone?: Tone; style?: ViewStyle }) {
+  const t = tone ? toneCard[tone] : null;
   return <View style={[s.card, t, style]}>{children}</View>;
 }
 
@@ -32,14 +62,13 @@ export function Row({ children, style }: { children: ReactNode; style?: ViewStyl
 }
 
 export function Button({ title, onPress, kind = 'primary', disabled, busy }: {
-  title: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'dark' | 'danger'; disabled?: boolean; busy?: boolean;
+  title: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'dark' | 'danger' | 'sun'; disabled?: boolean; busy?: boolean;
 }) {
-  const k = kind === 'ghost' ? s.btnGhost : kind === 'dark' ? s.btnDark : kind === 'danger' ? s.btnDanger : s.btnPrimary;
-  const tk = kind === 'ghost' ? s.btnTextGhost : kind === 'primary' ? s.btnTextPrimary : s.btnTextLight;
+  const k = btn[kind];
   return (
     <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled || busy}
-      style={({ pressed }) => [s.btn, k, (disabled || busy) && s.btnOff, pressed && s.btnPressed]}>
-      {busy ? <ActivityIndicator color={kind === 'primary' ? colors.lampInk : '#fff'} /> : <Text style={[s.btnText, tk]}>{title}</Text>}
+      style={({ pressed }) => [s.btn, k.box, (disabled || busy) && s.btnOff, pressed && s.btnPressed]}>
+      {busy ? <ActivityIndicator color={k.text} /> : <Text style={[s.btnText, { color: k.text }]}>{title}</Text>}
     </Pressable>
   );
 }
@@ -112,70 +141,86 @@ export function Stepper({ label, value, onChange, min, max, step = 1, format }: 
   );
 }
 
-export function Pill({ text, tone = 'muted' }: { text: string; tone?: 'ok' | 'lamp' | 'bad' | 'muted' }) {
-  const bg = tone === 'ok' ? colors.okSoft : tone === 'lamp' ? colors.lampSoft : tone === 'bad' ? colors.badSoft : colors.bg;
-  const fg = tone === 'ok' ? colors.ok : tone === 'lamp' ? colors.lampInk : tone === 'bad' ? colors.bad : colors.muted;
+export function Pill({ text, tone = 'muted' }: { text: string; tone?: 'ok' | 'lamp' | 'bad' | 'muted' | 'coral' }) {
+  const [bg, fg] = {
+    ok: [colors.okSoft, colors.ok], lamp: [colors.honeySoft, colors.honeyInk], bad: [colors.badSoft, colors.bad],
+    coral: [colors.accentSoft, colors.accentDeep], muted: ['#efeae0', colors.muted],
+  }[tone];
   return <View style={[s.pill, { backgroundColor: bg }]}><Text style={[s.pillText, { color: fg }]}>{text}</Text></View>;
 }
 
 export function ErrorText({ text }: { text: string | null }) {
   if (!text) return null;
-  return <Card tone="bad"><Text style={{ color: colors.bad, fontWeight: '600' }}>{text}</Text></Card>;
+  return <Card tone="bad"><Text style={{ color: colors.bad, fontFamily: fonts.bold, fontSize: 15 }}>{text}</Text></Card>;
 }
 
 export function Loading() {
-  return <View style={{ padding: space.xl, alignItems: 'center' }}><ActivityIndicator color={colors.night} /></View>;
+  return <View style={{ padding: space.xl, alignItems: 'center' }}><ActivityIndicator color={colors.primary} size="large" /></View>;
 }
 
 export function MoneyLine({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
     <Row style={strong ? s.moneyTotal : undefined}>
-      <Text style={[s.p, strong && { fontWeight: '800' }]}>{label}</Text>
-      <Text style={[s.p, s.num, strong && { fontWeight: '800' }]}>{value}</Text>
+      <Text style={[s.p, strong && { fontFamily: fonts.heavy }]}>{label}</Text>
+      <Text style={[s.p, s.num, strong && { fontFamily: fonts.heavy, fontSize: 18 }]}>{value}</Text>
     </Row>
   );
 }
 
+const toneCard: Record<Tone, ViewStyle> = {
+  lamp: { backgroundColor: colors.honeySoft, borderColor: '#e6d6a6' },
+  ok: { backgroundColor: colors.okSoft, borderColor: '#bcd8c6' },
+  bad: { backgroundColor: colors.badSoft, borderColor: '#e6b9b0' },
+  coral: { backgroundColor: colors.accentSoft, borderColor: '#e2cbbd' },
+  plum: { backgroundColor: colors.deep, borderColor: colors.deepDeep },
+};
+const btn = {
+  primary: { box: { backgroundColor: colors.primary, borderBottomColor: colors.primary }, text: '#fff' },
+  dark: { box: { backgroundColor: colors.accent, borderBottomColor: colors.accent }, text: '#fff' },
+  sun: { box: { backgroundColor: colors.honey, borderBottomColor: colors.honey }, text: colors.honeyInk },
+  danger: { box: { backgroundColor: colors.bad, borderBottomColor: colors.bad }, text: '#fff' },
+  ghost: { box: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderBottomColor: colors.line }, text: colors.text },
+};
+
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  scroll: { flexGrow: 1 },
-  inner: { width: '100%', maxWidth, alignSelf: 'center', padding: space.lg, gap: space.lg },
-  h1: { fontSize: 28, fontWeight: '800', color: colors.text, letterSpacing: -0.4 },
-  h2: { fontSize: 18, fontWeight: '700', color: colors.text },
-  p: { fontSize: 15, lineHeight: 22, color: colors.text },
+  screen: { flex: 1, backgroundColor: colors.primary },
+  scroll: { flexGrow: 1, backgroundColor: colors.bg },
+  heroInner: { flex: 1, paddingHorizontal: 20, paddingBottom: 40, gap: 14, width: '100%', maxWidth: maxWidth + 40, alignSelf: 'center' },
+  heroTop: { flexDirection: 'row', alignItems: 'center', minHeight: 40 },
+  brand: { fontFamily: fonts.display, color: '#fff', fontSize: 20 },
+  back: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
+  backText: { color: '#fff', fontSize: 28, lineHeight: 30, marginTop: -3, fontFamily: fonts.body },
+  title: { fontFamily: fonts.display, color: '#fff', fontSize: 36, lineHeight: 40 },
+  titleTall: { fontSize: 44, lineHeight: 48 },
+  subtitle: { fontFamily: fonts.body, color: '#dfe9e2', fontSize: 16, lineHeight: 23, marginTop: -6 },
+  sheet: { flexGrow: 1, backgroundColor: colors.bg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, marginTop: -28 },
+  inner: { width: '100%', maxWidth, alignSelf: 'center', padding: 20, paddingTop: 24, gap: space.lg },
+  h1: { fontFamily: fonts.display, fontSize: 30, color: colors.text },
+  h2: { fontFamily: fonts.bold, fontSize: 18, color: colors.text },
+  p: { fontFamily: fonts.body, fontSize: 16, lineHeight: 24, color: colors.text },
   muted: { color: colors.muted },
-  card: { backgroundColor: colors.panel, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: space.lg, gap: space.sm },
-  cardLamp: { backgroundColor: colors.lampSoft, borderColor: colors.lamp },
-  cardOk: { backgroundColor: colors.okSoft, borderColor: colors.ok },
-  cardBad: { backgroundColor: colors.badSoft, borderColor: colors.bad },
+  card: { backgroundColor: colors.panel, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: 18, gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap' },
-  btn: { borderRadius: radius.md, paddingVertical: 14, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', minHeight: 50 },
-  btnPrimary: { backgroundColor: colors.lamp },
-  btnDark: { backgroundColor: colors.night2 },
-  btnDanger: { backgroundColor: colors.bad },
-  btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.line },
-  btnOff: { opacity: 0.5 },
+  btn: { borderRadius: 12, paddingVertical: 14, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', minHeight: 52 },
+  btnOff: { opacity: 0.45 },
   btnPressed: { opacity: 0.85 },
-  btnText: { fontSize: 16, fontWeight: '700' },
-  btnTextPrimary: { color: colors.lampInk },
-  btnTextLight: { color: '#fff' },
-  btnTextGhost: { color: colors.text },
-  field: { gap: 6 },
-  label: { fontSize: 13, fontWeight: '600', color: colors.muted },
-  hint: { fontSize: 12, color: colors.muted },
-  input: { borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 11, fontSize: 16, color: colors.text },
+  btnText: { fontSize: 16, fontFamily: fonts.bold },
+  field: { gap: 7 },
+  label: { fontSize: 14, fontFamily: fonts.semi, color: colors.muted },
+  hint: { fontSize: 13, fontFamily: fonts.body, color: colors.muted },
+  input: { borderWidth: 1, borderColor: '#d6cfc1', backgroundColor: colors.panel, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, fontFamily: fonts.body, color: colors.text },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chipsRow: { flexDirection: 'row', gap: 8, paddingRight: 8 },
-  chip: { borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9 },
-  chipOn: { backgroundColor: colors.night, borderColor: colors.night },
-  chipText: { fontSize: 14, fontWeight: '600', color: colors.text },
+  chip: { borderWidth: 1, borderColor: '#d6cfc1', backgroundColor: colors.panel, borderRadius: 999, paddingHorizontal: 15, paddingVertical: 9 },
+  chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipText: { fontSize: 15, fontFamily: fonts.semi, color: colors.text },
   chipTextOn: { color: '#fff' },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stepBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel, alignItems: 'center', justifyContent: 'center' },
-  stepSign: { fontSize: 22, fontWeight: '700', color: colors.text },
-  stepValue: { fontSize: 20, fontWeight: '800', minWidth: 80, textAlign: 'center', color: colors.text, fontVariant: ['tabular-nums'] },
-  pill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' },
-  pillText: { fontSize: 12, fontWeight: '700' },
+  stepBtn: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.panel, borderWidth: 1, borderColor: '#d6cfc1', alignItems: 'center', justifyContent: 'center' },
+  stepSign: { fontSize: 22, fontFamily: fonts.semi, color: colors.primary, lineHeight: 26 },
+  stepValue: { fontSize: 24, fontFamily: fonts.bold, minWidth: 84, textAlign: 'center', color: colors.text, fontVariant: ['tabular-nums'] },
+  pill: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 4, alignSelf: 'flex-start' },
+  pillText: { fontSize: 13, fontFamily: fonts.bold },
   num: { fontVariant: ['tabular-nums'] },
-  moneyTotal: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8, marginTop: 4 },
+  moneyTotal: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10, marginTop: 4 },
 });
