@@ -6,6 +6,7 @@ import { Pressable, Text, View } from 'react-native';
 import { db } from '@/lib/firebase';
 import { LANGUAGE_OPTIONS, WEEKDAYS } from '@/lib/format';
 import { FeeInfo } from '@/ui/fee-info';
+import { StartOverDialog } from '@/ui/start-over';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Screen, Stepper } from '@/ui/kit';
 import { colors, fonts } from '@/ui/theme';
@@ -28,6 +29,9 @@ export default function Daughter() {
   const [languages, setLanguages] = useState<string[]>([]);
   const [consent, setConsent] = useState(Boolean(id));
   const [busy, setBusy] = useState(false);
+  const [startOver, setStartOver] = useState(false);
+  // Right after sign-up there is no page to go back to: offer to start over instead.
+  const canStartOver = Boolean(first) && !id && !router.canGoBack();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,7 +76,8 @@ export default function Daughter() {
   }
 
   return (
-    <Screen title={id ? firstName || 'Daughter' : first ? 'Add your first daughter' : 'Add a daughter'}>
+    <Screen title={id ? firstName || 'Daughter' : first ? 'Add your first daughter' : 'Add a daughter'}
+      onBack={canStartOver ? () => setStartOver(true) : undefined}>
       <Field label="Her first name" value={firstName} onChangeText={setFirstName} />
       <Stepper label="Age" value={age} onChange={setAge} min={14} max={25} />
       <Choice<Channel> label="How should she get job alerts?" value={channel} onChange={setChannel} options={[
@@ -102,6 +107,8 @@ export default function Daughter() {
 
       <ErrorText text={error} />
       <Button title={id ? 'Save' : 'Add her'} onPress={save} busy={busy} />
+      {canStartOver && <Button kind="ghost" title="Start over" onPress={() => setStartOver(true)} />}
+      <StartOverDialog open={startOver} onClose={() => setStartOver(false)} />
       {id && (confirmDelete ? (
         <Card tone="bad"><P>Remove {firstName}? She won’t get any more jobs.</P>
           <Button kind="danger" title="Yes, remove" onPress={remove} busy={busy} />

@@ -12,9 +12,10 @@ import { bodyFont, colors, fonts, maxWidth, radius, shadow, space, type } from '
 /**
  * A page: the evergreen band on top with the title on it, then a cream sheet with the content.
  * `home` hides the back arrow; `tall` makes the band bigger (welcome page).
+ * `onBack` shows the back arrow even when there is no page to go back to, and runs instead of going back.
  */
-export function Screen({ children, title, subtitle, home, tall, scroll = true }: {
-  children: ReactNode; title?: ReactNode; subtitle?: ReactNode; home?: boolean; tall?: boolean; scroll?: boolean;
+export function Screen({ children, title, subtitle, home, tall, scroll = true, onBack }: {
+  children: ReactNode; title?: ReactNode; subtitle?: ReactNode; home?: boolean; tall?: boolean; scroll?: boolean; onBack?: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const sceneH = (tall ? 330 : title ? (subtitle ? 240 : 208) : 120) + insets.top;
@@ -24,8 +25,8 @@ export function Screen({ children, title, subtitle, home, tall, scroll = true }:
         <View style={StyleSheet.absoluteFill}><Scene height={sceneH} /></View>
         <View style={[s.heroInner, { paddingTop: insets.top + 12 }]}>
           <View style={s.heroTop}>
-            {!home && router.canGoBack() ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}
+            {!home && (onBack || router.canGoBack()) ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack ?? (() => router.back())} hitSlop={8}
                 style={({ pressed }) => [s.back, pressed && s.btnPressed]}>
                 <Text style={s.backText}>‹</Text>
               </Pressable>

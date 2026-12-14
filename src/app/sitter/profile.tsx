@@ -11,6 +11,7 @@ import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Pill, Row, Screen, Section, Select, Stepper } from '@/ui/kit';
 import { FeeInfo } from '@/ui/fee-info';
+import { StartOverDialog } from '@/ui/start-over';
 import { TestBanner } from '@/ui/test-banner';
 import { colors, fonts, radius } from '@/ui/theme';
 
@@ -45,6 +46,7 @@ export default function SitterProfile() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [startOver, setStartOver] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -104,7 +106,8 @@ export default function SitterProfile() {
   const dayNames = WEEKDAYS.filter((d) => days.includes(d.value)).map((d) => d.label);
 
   return (
-    <Screen title={exists ? 'My settings' : 'Your babysitter profile'} subtitle={exists ? 'Your availability, pay and walking distance.' : undefined}>
+    <Screen title={exists ? 'My settings' : 'Your babysitter profile'} subtitle={exists ? 'Your availability, pay and walking distance.' : undefined}
+      onBack={exists ? undefined : () => setStartOver(true)}>
       {!exists && <P muted>For babysitters 18 and older. Jobs come to you, and your pay goes straight to your own bank account.</P>}
 
       {exists && (status === 'approved' || status === 'paused') && (
@@ -222,6 +225,8 @@ export default function SitterProfile() {
         </Card>
       )}
       <Button size="lg" title={exists ? (dirty ? 'Save changes' : 'Save') : 'Send for approval'} onPress={save} busy={busy} />
+      {!exists && <Button kind="ghost" title="Start over" onPress={() => setStartOver(true)} />}
+      <StartOverDialog open={startOver} onClose={() => setStartOver(false)} />
     </Screen>
   );
 }
