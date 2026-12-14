@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, DocumentData, DocumentReference, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -75,17 +75,29 @@ export default function SignUp() {
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       const uid = cred.user.uid;
+      // Right after the account is made, the database can take a moment to recognise it.
+      // If a save is refused then, refresh the sign-in and try again (up to 3 times).
+      const save = async (ref: DocumentReference, data: DocumentData) => {
+        for (let i = 0; ; i++) {
+          try { return await setDoc(ref, data); }
+          catch (err) {
+            if ((err as { code?: string })?.code !== 'permission-denied' || i >= 2) throw err;
+            await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+            await cred.user.getIdToken(true).catch(() => undefined);
+          }
+        }
+      };
       const base = { phone: phone.trim(), email: email.trim(), address: address.trim(), neighborhood, updatedAt: serverTimestamp() };
       const mainName = family ? husband.trim() : name.trim();
-      await setDoc(doc(db, 'users', uid), { role, name: mainName, phone: phone.trim(), createdAt: serverTimestamp() });
+      await save(doc(db, 'users', uid), { role, name: mainName, phone: phone.trim(), createdAt: serverTimestamp() });
       if (family) {
         const last = husband.trim().split(/\s+/).slice(-1)[0] ?? '';
-        await setDoc(doc(db, 'families', uid), {
+        await save(doc(db, 'families', uid), {
           ...base, husbandName: husband.trim(), wifeName: wife.trim(), familyName: last,
           status: 'incomplete', idsUploaded: { husband: false, wife: false }, freeBookingsUsed: 0,
         });
       } else {
-        await setDoc(doc(db, 'parents', uid), { ...base, name: name.trim() });
+        await save(doc(db, 'parents', uid), { ...base, name: name.trim() });
       }
       await refresh();
       router.replace(family ? '/family' : role === 'sitter' ? '/sitter/profile' : { pathname: '/parent/daughter', params: { first: '1' } });

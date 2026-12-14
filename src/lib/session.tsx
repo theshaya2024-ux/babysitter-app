@@ -71,10 +71,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         } else logError('account-check', e); // e.g. no internet: try again later
       }
     };
-    void check();
+    const first = setTimeout(check, 5_000); // not at the very moment of signing in or signing up
     const timer = setInterval(check, 60_000);
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void check(); });
-    return () => { stopped = true; clearInterval(timer); sub.remove(); };
+    return () => { stopped = true; clearTimeout(first); clearInterval(timer); sub.remove(); };
   }, [user]);
 
   return (
