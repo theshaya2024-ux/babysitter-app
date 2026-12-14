@@ -25,6 +25,10 @@ jobs:
           gcloud projects get-iam-policy $P --flatten="bindings[].members" \
             --filter="bindings.members:700892076970-compute@developer.gserviceaccount.com" \
             --format="value(bindings.role)" || true
+          echo "== Roles of the file-storage helper (needs firebaserules.firestoreServiceAgent) =="
+          gcloud projects get-iam-policy $P --flatten="bindings[].members" \
+            --filter="bindings.members:service-700892076970@gcp-sa-firebasestorage.iam.gserviceaccount.com" \
+            --format="value(bindings.role)" || true
           echo "== Server errors and warnings, last 24 hours =="
           gcloud logging read 'resource.type="cloud_run_revision" AND severity>=WARNING' \
             --project $P --freshness=1d --limit=40 \
