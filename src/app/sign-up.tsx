@@ -14,7 +14,7 @@ import { colors, fonts, radius, space } from '@/ui/theme';
 /** The three kinds of account. The labels are what people tap (keep them exact). */
 const ROLES: { value: Role; label: string; note: string; icon: string }[] = [
   { value: 'family', label: 'A family that needs a babysitter', note: 'Book trusted local babysitters for your children.', icon: '⌂' },
-  { value: 'parent', label: 'A father signing up my daughter', note: 'For girls under 18. You manage her jobs and payments.', icon: '♡' },
+  { value: 'parent', label: 'A parent signing up my daughter', note: 'For girls under 18. You manage her jobs and payments.', icon: '♡' },
   { value: 'sitter', label: 'A babysitter, 18 or older', note: 'Find babysitting jobs within walking distance.', icon: '★' },
 ];
 
@@ -123,7 +123,7 @@ export default function SignUp() {
       </Step>
 
       <Step n={2} of={5} title="Personal details" done={done[2]}
-        note={family ? 'Both parents’ names, the way they appear on your IDs.' : role === 'parent' ? 'Your own name (the father). You’ll add your daughter next.' : 'Your name, the way it appears on your ID.'}>
+        note={family ? 'Both parents’ names, the way they appear on your IDs.' : role === 'parent' ? 'Your own name (the parent). You’ll add your daughter next.' : 'Your name, the way it appears on your ID.'}>
         {family ? (
           <>
             <Field label="Husband’s full name" required placeholder="e.g. Moshe Klein" value={husband} onChangeText={edit('husband', setHusband)} error={errs.husband} autoComplete="name" />

@@ -7,7 +7,7 @@
  *   - acceptOffer    first girl to accept gets the job (in the app or by text/call)
  *   - gatewayInbound the phone/text company sends replies here
  *   - sendOutbox     every outgoing text/call goes to the phone/text company
- *   - payments       card hold when booking, charge when both say "done", pay the father
+ *   - payments       card hold when booking, charge when both say "done", pay the parent
  *   - admin tools    approve families (after checking IDs) and babysitters
  */
 import { initializeApp } from "firebase-admin/app";
@@ -174,12 +174,12 @@ export const geocodeParent = onDocumentWritten({ document: "parents/{uid}", secr
   if (before && before.address === after.address && before.neighborhood === after.neighborhood) return;
   const { location, exact } = await geocode(after.address, after.neighborhood);
   await event.data!.after.ref.update({ location, locationExact: exact });
-  // Daughters live with their father: copy the location to each of them.
+  // Daughters live with their parent: copy the location to each of them.
   const sitters = await db.collection("sitters").where("parentId", "==", event.params.uid).get();
   await Promise.all(sitters.docs.map((d) => d.ref.update({ location, neighborhood: after.neighborhood })));
 });
 
-/** New daughter: normalize her phone and copy her father's location. */
+/** New daughter: normalize her phone and copy her parent's location. */
 export const prepareSitter = onDocumentWritten("sitters/{id}", async (event) => {
   const after = event.data?.after.data();
   if (!after) return;
@@ -379,7 +379,7 @@ async function acceptOffer(offerId: string, via: Via, actorParentId?: string): P
     if (via === "app" && offer.channel !== "app" && offer.phone) {
       queue(tx, { type: "job_confirmed", to: { phone: offer.phone, channel: offer.channel, name: offer.sitterName }, message: confirmed, replyOptions: gw.CONFIRMED_OPTIONS, jobCode: job.code, offerId });
     }
-    // her father (a babysitter 18+ is her own "father": she already knows),
+    // her parent (a babysitter 18+ is her own "parent": she already knows),
     if (parent?.phone && !offer.selfManaged) {
       queue(tx, { type: "parent_update", to: { phone: parent.phone, channel: "text", name: parent.name },
         message: `${gw.BRAND}: ${offer.sitterName} took a job ${summary.dateLabel} at ${summary.startLabel} with the ${job.familyName}, ${details.address ?? job.neighborhood}. ${gw.hoursLabel(job.hours)}, ${dollarsOf(job.sitterTotalCents)} to your account.`,
@@ -449,7 +449,7 @@ export const checkIn = onCall(async (req: CallableRequest<{ jobId: string }>) =>
 // ---------- finishing a job and paying ----------
 type Side = "family" | "parent" | "sitter";
 
-/** The girl (or her father) or the family says the job is done. Charges once both have said so. */
+/** The girl (or her parent) or the family says the job is done. Charges once both have said so. */
 async function markDone(jobId: string, side: Side, actorId: string): Promise<{ message: string; charged: boolean }> {
   const jobRef = db.doc(`jobs/${jobId}`);
   const job = (await jobRef.get()).data() as JobDoc | undefined;
@@ -459,7 +459,7 @@ async function markDone(jobId: string, side: Side, actorId: string): Promise<{ m
   if (job.status === "completed") return { message: "This job is already finished. Thank you!", charged: true };
   if (!["accepted", "arrived"].includes(job.status)) throw new HttpsError("failed-precondition", "This job can't be finished now.");
   if (Date.now() < job.startAt.toMillis()) throw new HttpsError("failed-precondition", "The job hasn't started yet.");
-  // Only the girl says she finished (by text, or in the app). Her father presses it only if she uses his app.
+  // Only the girl says she finished (by text, or in the app). Her parent presses it only if she uses the parent's app.
   if (side === "parent" && !job.sitterSelf && job.sitterChannel && job.sitterChannel !== "app") {
     throw new HttpsError("failed-precondition", `${job.sitterName} tells us herself: she replies 3 when she finishes.`);
   }
@@ -480,10 +480,10 @@ async function markDone(jobId: string, side: Side, actorId: string): Promise<{ m
     await queue(null, { type: "family_update", to: { phone: details.familyPhone, channel: "text" }, replyOptions: [], jobCode: job.code,
       message: `${gw.BRAND}: ${job.sitterName} says the job is done. Please open the app and tap "Job done" (or "Report a problem"). If we don't hear from you, it is finished automatically 12 hours after the end time.` });
   }
-  return { message: `${gw.BRAND}: Thank you ${job.sitterName ?? ""}! We marked it done. ${side === "family" ? "" : "Once the family confirms, the pay goes to your father's account."}`.trim(), charged: false };
+  return { message: `${gw.BRAND}: Thank you ${job.sitterName ?? ""}! We marked it done. ${side === "family" ? "" : "Once the family confirms, the pay goes to your parent's account."}`.trim(), charged: false };
 }
 
-/** Take the held money, then send the girl's pay to her father. Safe to run twice. */
+/** Take the held money, then send the girl's pay to her parent. Safe to run twice. */
 async function finishJob(jobId: string, reason: string): Promise<void> {
   const jobRef = db.doc(`jobs/${jobId}`);
   const claimed = await db.runTransaction(async (tx) => {
@@ -524,7 +524,7 @@ async function finishJob(jobId: string, reason: string): Promise<void> {
   await notify(null, claimed.familyId, { title: "Job finished", body: `${dollarsOf(claimed.familyTotalCents)} was charged to your card. Thank you!`, link: `/family/job/${jobId}`, jobId });
 }
 
-/** Send the girl's pay to her father's bank, if his bank is connected. Otherwise it waits. */
+/** Send the girl's pay to her parent's bank, if it is connected. Otherwise it waits. */
 async function sendPayout(jobId: string): Promise<void> {
   const jobRef = db.doc(`jobs/${jobId}`);
   const job = (await jobRef.get()).data() as (JobDoc & { payout?: { status: string; told?: boolean } }) | undefined;
@@ -618,7 +618,7 @@ export const resolveJob = onCall(PAY, async (req: CallableRequest<{ jobId: strin
   return { ok: true };
 });
 
-// ---------- saving a card (family) and connecting a bank (father) ----------
+// ---------- saving a card (family) and connecting a bank (parent) ----------
 export const startCardSetup = onCall(PAY, async (req: CallableRequest<{ testCard?: string }>) => {
   const uid = requireAuth(req);
   await rateLimit(uid, "startCardSetup", 60, 3600e3);
@@ -683,7 +683,7 @@ async function setPayoutReady(uid: string, accountId: string) {
   for (const j of waiting.docs) await sendPayout(j.id);
 }
 
-/** Stripe tells us when a card was saved or a father's bank is ready. */
+/** Stripe tells us when a card was saved or a parent's bank is ready. */
 export const stripeWebhook = onRequest({ secrets: [STRIPE_KEY, STRIPE_WEBHOOK_SECRET] }, async (req, res) => {
   let event;
   try {
@@ -750,12 +750,12 @@ export const gatewayInbound = onRequest({ secrets: [GATEWAY_INBOUND_KEY, STRIPE_
 
   try {
     const sitterSnap = await db.collection("sitters").where("phone", "==", phone).limit(1).get();
-    if (sitterSnap.empty) return void reply(`${gw.BRAND}: We don't know this number. Ask your father to sign you up at babysitkinder.com.`);
+    if (sitterSnap.empty) return void reply(`${gw.BRAND}: We don't know this number. Ask a parent to sign you up at babysitkinder.com.`);
     const sitter = { id: sitterSnap.docs[0].id, ...sitterSnap.docs[0].data() } as { id: string; firstName: string; status: string };
 
     if (action === "stop") {
       if (sitter.status === "approved") await db.doc(`sitters/${sitter.id}`).update({ status: "paused", pausedBy: "stop_reply" });
-      return void reply(`${gw.BRAND}: You won't get more job messages. Your father can turn them back on at babysitkinder.com.`);
+      return void reply(`${gw.BRAND}: You won't get more job messages. Your parent can turn them back on at babysitkinder.com.`);
     }
     if (action === "arrived") {
       const jobs = await db.collection("jobs").where("sitterId", "==", sitter.id).where("status", "in", ["accepted", "arrived"]).get();
@@ -929,7 +929,7 @@ export const deleteMyAccount = onCall(async (req: CallableRequest) => {
   return { ok: true };
 });
 
-/** The admin deletes an account (uid), or one girl's babysitter card signed up by her father (sitterId). */
+/** The admin deletes an account (uid), or one girl's babysitter card signed up by her parent (sitterId). */
 export const adminDeleteAccount = onCall(async (req: CallableRequest<{ uid?: string; sitterId?: string }>) => {
   await requireAdmin(req);
   const { uid, sitterId } = req.data ?? {};

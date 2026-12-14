@@ -7,7 +7,7 @@ The Firebase web `apiKey` in `.github/workflows/deploy-web.yml` is the public cl
 ## What it is
 A babysitting marketplace for Orthodox Jewish neighborhoods (Brooklyn, Five Towns, Monsey area, Lakewood area, Staten Island, Linden).
 - **Families** sign up (husband + wife names, address), upload both IDs, add a card, and book.
-- **Fathers** sign up daughters aged 14+. Girls without smartphones get jobs by **SMS or phone call** through a gateway API
+- **Parents** sign up daughters aged 14+. Girls without smartphones get jobs by **SMS or phone call** through a gateway API
   (`docs/PHONE-TEXT-API.md`); others use the app.
 - **Babysitters 18+** sign themselves up with a photo ID and are paid to their own bank.
 - **Admin app** (separate): approvals, problems/refunds, bookings, people, texts, daily stats.
@@ -25,7 +25,7 @@ A babysitting marketplace for Orthodox Jewish neighborhoods (Brooklyn, Five Town
 ## Where things are
 | Path | Contents |
 |---|---|
-| `src/app/` | Screens: home/sign-in, sign-up, `family/`, `parent/` (father), `sitter/` (18+) |
+| `src/app/` | Screens: home/sign-in, sign-up, `family/`, `parent/` (parent), `sitter/` (18+) |
 | `src/lib/` | Firebase init, session/auth state, push alerts, formatting, payments helpers |
 | `src/ui/` | Design kit (`kit.tsx`), sign-in box, alerts box, theme |
 | `admin/src/` | Admin screens and helpers |
@@ -43,9 +43,9 @@ A babysitting marketplace for Orthodox Jewish neighborhoods (Brooklyn, Five Town
 |---|---|---|
 | `users/{uid}` | owner (create), server | `role`: family / parent / sitter; `pushTokens` |
 | `families/{uid}` | owner, server | names, address, `status` incomplete → pending → verified (admin only), card info (server only) |
-| `parents/{uid}` | owner, server | father, or an 18+ babysitter's own account; payout status (server only) |
-| `sitters/{id}` | father (or herself if 18+), server | age, channel, walk minutes, min pay, days; `status` approved only by admin |
-| `jobs/{id}` + `private/details` | server only | booking; address/phones in `private`, readable only by the family, the girl’s father/18+ sitter once she accepted, and the admin |
+| `parents/{uid}` | owner, server | parent, or an 18+ babysitter's own account; payout status (server only) |
+| `sitters/{id}` | parent (or herself if 18+), server | age, channel, walk minutes, min pay, days; `status` approved only by admin |
+| `jobs/{id}` + `private/details` | server only | booking; address/phones in `private`, readable only by the family, the girl’s parent/18+ sitter once she accepted, and the admin |
 | `offers/{id}` | server only | one per matched girl |
 | `notifications/{id}` | server only | in-app + push alerts; owner may only mark `read` |
 | `outbox/{id}` | server only | SMS/calls waiting for the gateway |

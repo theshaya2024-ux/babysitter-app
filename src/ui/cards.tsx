@@ -1,4 +1,4 @@
-/** Booking and job-offer cards shared by the family, father and babysitter dashboards. */
+/** Booking and job-offer cards shared by the family, parent and babysitter dashboards. */
 import { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 

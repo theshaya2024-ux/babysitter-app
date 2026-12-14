@@ -1,4 +1,4 @@
-/** Everyone signed up: families, girls and their fathers. Search by name, phone or area. */
+/** Everyone signed up: families, girls and their parents. Search by name, phone or area. */
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -11,7 +11,7 @@ import { c } from '@/ui/theme';
 
 type Kind = 'families' | 'sitters' | 'parents' | 'unfinished';
 interface Unfinished { uid: string; email: string; name: string; role: string | null; createdAt: string; reason: string }
-const ROLE: Record<string, string> = { family: 'Family', parent: 'Father', sitter: 'Babysitter 18+' };
+const ROLE: Record<string, string> = { family: 'Family', parent: 'Parent', sitter: 'Babysitter 18+' };
 
 /** "3 days ago" style. */
 function ago(iso: string): string {
@@ -68,7 +68,7 @@ export default function People() {
     try { await httpsCallable(functions, 'reviewSitter')({ sitterId: id, approve }); } catch (e) { setError(errorText(e)); }
   }
 
-  /** Families and fathers: delete the whole account. Girls: delete her card (or her account if she signed up herself). */
+  /** Families and parents: delete the whole account. Girls: delete her card (or her account if she signed up herself). */
   async function remove(r: Doc) {
     setDeleting(r.id); setError(null); setInfo(null);
     try {
@@ -91,7 +91,7 @@ export default function People() {
 
   return (
     <Page title="People" right={<Tabs value={kind} onChange={(k) => { setKind(k); setSearch(''); setUnfinished(null); }} options={[
-      { value: 'families', label: 'Families' }, { value: 'sitters', label: 'Girls' }, { value: 'parents', label: 'Fathers' },
+      { value: 'families', label: 'Families' }, { value: 'sitters', label: 'Girls' }, { value: 'parents', label: 'Parents' },
       { value: 'unfinished', label: 'Not finished' },
     ]} />}>
       <Field label="Search" placeholder="Name, phone or neighborhood" value={search} onChangeText={setSearch} />
@@ -121,7 +121,7 @@ export default function People() {
           ))}
         </Panel>
       ) : (
-        <Panel title={`${shown.length} ${kind === 'families' ? 'families' : kind === 'sitters' ? 'girls' : 'fathers'}`}>
+        <Panel title={`${shown.length} ${kind === 'families' ? 'families' : kind === 'sitters' ? 'girls' : 'parents'}`}>
           {shown.length === 0 ? <Empty text="Nobody found." /> : shown.map((r) => {
             const st = STATUS[String(r.status)];
             return (

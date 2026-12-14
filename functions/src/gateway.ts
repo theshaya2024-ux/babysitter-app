@@ -77,7 +77,7 @@ export const OFFER_OPTIONS: Outbound["replyOptions"] = [
 export function confirmedMessage(j: JobSummary, familyName: string, address: string): string {
   return (
     `${BRAND}: The job is yours! ${familyName}, ${address}. ${j.dateLabel.charAt(0).toUpperCase()}${j.dateLabel.slice(1)} at ${j.startLabel}, ${hoursLabel(j.hours)}. ` +
-    `Reply 2 when you arrive and 3 when you finish. Your father was told too.`
+    `Reply 2 when you arrive and 3 when you finish. Your parent was told too.`
   );
 }
 export const CONFIRMED_OPTIONS: Outbound["replyOptions"] = [
@@ -94,7 +94,7 @@ export function cancelledMessage(j: JobSummary): string {
 }
 
 export function checkinMessage(name: string, timeLabel: string): string {
-  return `${BRAND}: Thanks ${name}, you checked in at ${timeLabel}. Your father and the family were told. Reply 3 when you finish. Have a good night!`;
+  return `${BRAND}: Thanks ${name}, you checked in at ${timeLabel}. Your parent and the family were told. Reply 3 when you finish. Have a good night!`;
 }
 
 export function hoursLabel(h: number): string {

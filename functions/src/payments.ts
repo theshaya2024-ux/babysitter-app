@@ -5,7 +5,7 @@
  *   1. The family saves a card once (Stripe Checkout in "setup" mode; we never see the card number).
  *   2. A HOLD is placed on the card for the booking total (PaymentIntent with manual capture).
  *   3. When the job is done the hold is CAPTURED (charged).
- *   4. The girl's pay is TRANSFERRED to her father's Stripe account (bank). The app fee stays with us.
+ *   4. The girl's pay is TRANSFERRED to her parent's Stripe account (bank). The app fee stays with us.
  *
  * Set the secret STRIPE_SECRET_KEY to "fake" to use FakePayments (emulator and tests): every call
  * succeeds instantly, except cards whose id contains "declined".

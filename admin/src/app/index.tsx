@@ -83,7 +83,7 @@ export default function Overview() {
         <Stat label="Finished" value={count(t.completed)} sub={`${count((t.cancelled ?? 0))} cancelled · ${count(t.expired)} nobody free`} />
         <Stat label="Money in" value={money(t.grossCents)} sub="paid by families" />
         <Stat label="Your fees" value={money(t.feeCents)} sub="$3 an hour" color={c.coral} />
-        <Stat label="Paid to girls" value={money(t.sitterCents)} sub="to fathers’ accounts" />
+        <Stat label="Paid to girls" value={money(t.sitterCents)} sub="to parents’ accounts" />
       </Grid>
 
       <Panel title={`Jobs per day, last ${chartDays} days`} right={<Row style={{ gap: 14 }}><Key color={c.line} text="Came up" /><Key color={c.teal} text="Taken" /></Row>}>
@@ -111,7 +111,7 @@ export default function Overview() {
           <LiveRow color={c.sun} label="Families waiting for a check" n={people.familiesPending ?? 0} />
           <LiveRow color={c.teal} label="Girls approved" n={people.girlsApproved ?? 0} />
           <LiveRow color={c.sun} label="Girls waiting for approval" n={people.girlsPending ?? 0} />
-          <LiveRow color={c.plum} label="Fathers signed up" n={people.fathers ?? 0} />
+          <LiveRow color={c.plum} label="Parents signed up" n={people.fathers ?? 0} />
         </Panel>
       </View>
 

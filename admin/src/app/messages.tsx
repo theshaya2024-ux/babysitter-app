@@ -11,7 +11,7 @@ type Filter = 'all' | 'not_configured' | 'failed' | 'sent';
 interface Msg { id: string; type: string; status: string; message: string; to: { phone: string; channel: string }; createdAt: string; lastError?: string }
 const TYPE: Record<string, string> = {
   job_offer: 'Job offer', job_confirmed: 'Job confirmed', job_taken: 'Job already taken', checkin_confirmed: 'Check-in',
-  job_cancelled: 'Job cancelled', parent_update: 'Father update', family_update: 'Family update',
+  job_cancelled: 'Job cancelled', parent_update: 'Parent update', family_update: 'Family update',
 };
 const STATE: Record<string, { text: string; tone: 'ok' | 'warn' | 'bad' }> = {
   not_configured: { text: 'Phone company not connected', tone: 'warn' }, sent: { text: 'Sent', tone: 'ok' },

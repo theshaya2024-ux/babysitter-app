@@ -1,4 +1,4 @@
-/** Who is signed in, and whether they are a family, a father, or the admin. */
+/** Who is signed in, and whether they are a family, a parent, or the admin. */
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';

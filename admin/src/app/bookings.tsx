@@ -79,9 +79,9 @@ function JobRow({ j, open, onToggle }: { j: Job; open: boolean; onToggle: () => 
               <Txt><Txt bold>Address:</Txt> {more.address ?? '—'}</Txt>
               <Txt><Txt bold>Family phone:</Txt> {more.familyPhone ?? '—'}</Txt>
               {more.notes ? <Txt><Txt bold>Notes:</Txt> {more.notes}</Txt> : null}
-              <Txt><Txt bold>Girl:</Txt> {j.sitterName ?? 'not taken yet'}{more.father ? ` · father ${more.father}, ${more.fatherPhone}` : ''}</Txt>
+              <Txt><Txt bold>Girl:</Txt> {j.sitterName ?? 'not taken yet'}{more.father ? ` · parent ${more.father}, ${more.fatherPhone}` : ''}</Txt>
               <Txt muted size={14}>Job number {j.code} · girl gets {dollars(j.sitterTotalCents)}</Txt>
-              <Txt><Txt bold>Card:</Txt> {PAY[j.payment?.status ?? ''] ?? j.payment?.status ?? '—'}{j.payout ? ` · father’s pay: ${j.payout.status === 'sent' ? 'sent' : 'waiting for him to connect his bank'}` : ''}</Txt>
+              <Txt><Txt bold>Card:</Txt> {PAY[j.payment?.status ?? ''] ?? j.payment?.status ?? '—'}{j.payout ? ` · parent’s pay: ${j.payout.status === 'sent' ? 'sent' : 'waiting for the parent to connect a bank'}` : ''}</Txt>
               {j.problem ? <Txt color={c.bad}><Txt bold color={c.bad}>Problem ({j.problem.by}):</Txt> {j.problem.note}</Txt> : null}
             </>
           )}

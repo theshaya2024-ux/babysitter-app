@@ -1,4 +1,4 @@
-// Live check-up robot: on the REAL website, a pretend father adds a daughter and a pretend
+// Live check-up robot: on the REAL website, a pretend parent adds a daughter and a pretend
 // 18+ babysitter uploads an ID. Prints exactly what went wrong, then deletes its pretend accounts.
 // Run from GitHub: Actions → Live check-up → Run workflow. Needs GOOGLE_APPLICATION_CREDENTIALS (for cleanup).
 import { chromium } from 'playwright';
@@ -45,11 +45,11 @@ async function step(p, who, label, fn) {
   }
 }
 
-// ---- father adds a daughter ----
+// ---- parent adds a daughter ----
 const dad = await page('father');
 await step(dad, 'father', 'sign up', async () => {
   await dad.goto(B); await dad.getByText('A parent signs her up', { exact: false }).locator('visible=true').first().click();
-  await see(dad, 'Create your account'); await btn(dad, 'A father signing up my daughter').click();
+  await see(dad, 'Create your account'); await btn(dad, 'A parent signing up my daughter').click();
   await fill(dad, 'Your full name', 'Robot Test'); await fill(dad, 'Phone number', '718-555-0710');
   await fill(dad, 'Home address', '1400 52nd St, Brooklyn');
   await fill(dad, 'Email', emails.dad); await fill(dad, 'Password', 'secret123x');

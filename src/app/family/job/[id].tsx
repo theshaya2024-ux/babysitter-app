@@ -57,7 +57,7 @@ export default function FamilyJob() {
       {(job.status === 'accepted' || job.status === 'arrived') && (
         <Card tone="ok">
           <H2>{job.sitterName} {job.status === 'arrived' ? 'is there' : 'is coming'}</H2>
-          <P>Signed up and approved by her father. He gets updates too.</P>
+          <P>Signed up by her parent, and approved by us. Her parent gets updates too.</P>
         </Card>
       )}
 
@@ -76,7 +76,7 @@ export default function FamilyJob() {
         ) : (
           <Card>
             <H2>Is the job finished?</H2>
-            <P>{job.doneBySitter ? `${job.sitterName} says she finished. ` : ''}When you tap “Job done”, {job.payment?.test ? 'the test booking is finished (nothing is charged).' : `${dollars(job.familyTotalCents)} is charged and her pay goes to her father.`}</P>
+            <P>{job.doneBySitter ? `${job.sitterName} says she finished. ` : ''}When you tap “Job done”, {job.payment?.test ? 'the test booking is finished (nothing is charged).' : `${dollars(job.familyTotalCents)} is charged and her pay goes to her parent.`}</P>
             <Button kind="dark" title="Job done" onPress={() => call('confirmDone')} busy={busy === 'confirmDone'} />
           </Card>
         )

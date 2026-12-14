@@ -74,7 +74,7 @@ firebase deploy
 
 | App | Folder | Who uses it | Web address |
 |---|---|---|---|
-| Public app | `/` (src) | families and fathers | babysitter.com |
+| Public app | `/` (src) | families and parents | babysitter.com |
 | Admin app | `admin/` | you and your staff only | admin.babysitter.com |
 
 Both talk to the same Firebase project. The admin app only lets in people listed in `admins`.
@@ -106,9 +106,9 @@ Already built in, nothing to do:
 How the money moves:
 1. A family saves a card once, on Stripe's own page (we never see the number).
 2. When they book, the total is **held** on the card (not charged). For bookings more than 6 days ahead, the hold is placed 6 days before.
-3. The girl texts **3** (or her father taps "She finished") and the family taps **Job done**. Then the card is charged.
+3. The girl texts **3** (or her parent taps "She finished") and the family taps **Job done**. Then the card is charged.
    If nobody presses anything, it is charged 12 hours after the end time. If anyone pressed **Report a problem**, nothing is charged until you decide in the admin app (To check → Problems).
-4. The girl's pay is sent to her father's bank (Stripe Express account). Your app fee stays in your Stripe balance.
+4. The girl's pay is sent to her parent's bank (Stripe Express account). Your app fee stays in your Stripe balance.
 5. Cancelled, or nobody was free: the hold is released, nothing is charged.
 
 Set-up in the Stripe dashboard:
@@ -127,7 +127,7 @@ On the emulator, `STRIPE_SECRET_KEY=fake` (in `functions/.secret.local`) pretend
   Phone pop-ups need the store app built with EAS (`npx eas-cli init` once, then `npx eas-cli build`). Nothing else to set up: they go through Expo's free push service.
 - Babysitters 18+ sign themselves up with a photo ID. Approve them in the admin app (To check → Girls); the server refuses approval without an ID photo.
 - Two store apps from the same code:
-  - `npx eas-cli build` → "Babysitter.com" (families and fathers)
+  - `npx eas-cli build` → "Babysitter.com" (families and parents)
   - `APP_VARIANT=sitter npx eas-cli build` → "Babysitter.com Sitters" (babysitters 18+)
 
 ## 3. Make yourself admin

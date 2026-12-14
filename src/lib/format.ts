@@ -56,7 +56,7 @@ export const LANGUAGE_OPTIONS = LANGUAGES.map((l) => ({ value: l as string, labe
 
 /**
  * One sentence for a job offer: does the $3/hour transaction fee come out of the babysitter's
- * pay, or did the family add it on top? `who` is "you" (babysitter 18+) or "her" (father's view).
+ * pay, or did the family add it on top? `who` is "you" (babysitter 18+) or "her" (parent's view).
  */
 export function feeNote(s: { feeMode?: string; isFreeBooking?: boolean; rateCents?: number }, who: 'you' | 'her' = 'you'): string | null {
   const fee = dollars(APP_FEE_PER_HOUR_CENTS);

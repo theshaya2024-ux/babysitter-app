@@ -126,7 +126,7 @@ function Problems({ onError }: { onError: (s: string) => void }) {
         <View key={j.id} style={{ borderTopWidth: 1, borderTopColor: c.soft, paddingTop: 12, gap: 8 }}>
           <Row>
             <Txt bold size={17}>{j.familyName} · {shortDate(j.date)}</Txt>
-            <Pill text={j.problem ? `Reported by ${j.problem.by === 'family' ? 'the family' : 'the father'}` : 'Card problem'} tone="warn" />
+            <Pill text={j.problem ? `Reported by ${j.problem.by === 'family' ? 'the family' : 'the parent'}` : 'Card problem'} tone="warn" />
           </Row>
           {j.problem ? <Txt>“{j.problem.note}”</Txt> : <Txt muted>{j.payment?.error ?? j.payment?.status}</Txt>}
           <Txt muted size={14}>{j.sitterName ?? 'no girl'} · {dollars(j.familyTotalCents)} on hold. Card holds end after about 7 days, so decide soon.</Txt>

@@ -90,7 +90,7 @@ Replies we understand: `1` or `yes` = take the job · `0` or `no` = skip · `2` 
 **We answer:**
 
 ```json
-{ "ok": true, "action": "accept", "reply": "Babysitter.com: The job is yours! Klein family, 1300 50th St. tonight at 8:00 PM, 3 hours. Reply 2 when you arrive. Your father was told too." }
+{ "ok": true, "action": "accept", "reply": "Babysitter.com: The job is yours! Klein family, 1300 50th St. tonight at 8:00 PM, 3 hours. Reply 2 when you arrive. Your parent was told too." }
 ```
 
 **Please send `reply` back to the person** right away (as a text, or read it out on the same call).
@@ -102,8 +102,8 @@ Status `401` = wrong key. `400` = missing phone. `500` = our problem, try again.
 
 1. A family books for 8 PM. We send `job_offer` to every matching girl within walking distance.
 2. Chaya texts `1`. You forward it; we answer "The job is yours! … address …"; you text that to her.
-3. Everyone else who got the offer receives `job_taken`. Her father gets `parent_update`.
-4. At the door she texts `2`; her father gets `parent_update` ("Chaya arrived").
+3. Everyone else who got the offer receives `job_taken`. Her parent gets `parent_update`.
+4. At the door she texts `2`; her parent gets `parent_update` ("Chaya arrived").
 
 Addresses are only ever sent **after** a girl takes the job.
 

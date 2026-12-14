@@ -18,7 +18,7 @@ import { colors, fonts, radius } from '@/ui/theme';
 type Channel = 'text' | 'call' | 'app';
 
 /**
- * A babysitter 18 or older signs herself up: no father needed. She sends a photo ID
+ * A babysitter 18 or older signs herself up: no parent needed. She sends a photo ID
  * (only the admin can see it), and gets jobs and pay herself once approved.
  * Her account doc lives in "parents" (she is her own account holder) and her babysitter
  * card in "sitters", with selfManaged: true.
@@ -81,7 +81,7 @@ export default function SitterProfile() {
   async function save() {
     if (!name.trim() || !address.trim()) { setError('Fill in your name and address.'); return; }
     if (phone.replace(/\D/g, '').length < 10) { setError('Type your phone number.'); return; }
-    if (age < 18) { setError('You must be 18 or older. Under 18, your father signs you up.'); return; }
+    if (age < 18) { setError('You must be 18 or older. Under 18, a parent signs you up.'); return; }
     if (!idSent && !test) { setError('Add a photo of your ID (driver’s license, passport or state ID).'); return; }
     if (!agree) { setError('Please confirm the box at the bottom.'); return; }
     if (!days.length) { setError('Pick at least one day.'); return; }

@@ -26,7 +26,7 @@ const STATUS: Record<string, { text: string; tone: 'ok' | 'lamp' | 'bad' | 'mute
 };
 const CHANNEL: Record<string, string> = { text: 'Texts', call: 'Phone calls', app: 'App' };
 
-/** The father's home: his daughters, job offers waiting for an answer, and jobs in progress. */
+/** The parent's home: their daughters, job offers waiting for an answer, and jobs in progress. */
 export default function ParentHome() {
   const { user, logOut } = useSession();
   const test = useTestMode();

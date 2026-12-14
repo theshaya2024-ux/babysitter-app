@@ -1,4 +1,4 @@
-/** Explains the $3/hour transaction fee to babysitters (and fathers) when they sign up. */
+/** Explains the $3/hour transaction fee to babysitters (and parents) when they sign up. */
 import { Text, View } from 'react-native';
 
 import { APP_FEE_PER_HOUR_CENTS, dollars, FREE_BOOKINGS } from '@/lib/format';

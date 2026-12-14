@@ -7,7 +7,7 @@ import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
 import { Button, ErrorText, Field, Loading, P, Screen, Select } from '@/ui/kit';
 
-/** The father's details. His address is used to work out how far his daughters walk. */
+/** The parent's details. Their address is used to work out how far their daughters walk. */
 export default function ParentProfile() {
   const { user } = useSession();
   const [loaded, setLoaded] = useState(false);
