@@ -95,4 +95,14 @@ jobs:
             rm -f "$RUNNER_TEMP/v"
           done
           npx --yes firebase-tools@14.27.0 deploy --only "$DEPLOY_ONLY" --project "$PROJECT" --non-interactive --force
+          # Let the websites reach the server's buttons (each one still checks who is signed in).
+          # Background tasks (database triggers, schedules) stay private.
+          gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" --quiet
+          for FN in createJob respondToOffer checkIn confirmDone completeJob reportProblem resolveJob startCardSetup \
+                    finishCardSetup startPayoutSetup refreshPayoutStatus stripeWebhook cancelJob gatewayInbound devTick \
+                    deleteMyAccount adminDeleteAccount adminUnfinishedAccounts adminSetTestMode reviewFamily reviewSitter; do
+            SVC=$(echo "$FN" | tr '[:upper:]' '[:lower:]')
+            gcloud run services add-iam-policy-binding "$SVC" --region us-east4 --project "$PROJECT" \
+              --member=allUsers --role=roles/run.invoker --quiet >/dev/null && echo "open: $FN" || echo "::warning::could not open $FN"
+          done
           rm -f "$RUNNER_TEMP/sa.json"
