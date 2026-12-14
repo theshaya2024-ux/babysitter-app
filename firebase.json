@@ -20,8 +20,7 @@
       "public": "dist",
       "ignore": [
         "firebase.json",
-        "**/.*",
-        "**/node_modules/**"
+        "**/.*"
       ],
       "cleanUrls": true,
       "rewrites": [
@@ -88,8 +87,7 @@
       "public": "admin/dist",
       "ignore": [
         "firebase.json",
-        "**/.*",
-        "**/node_modules/**"
+        "**/.*"
       ],
       "cleanUrls": true,
       "rewrites": [
