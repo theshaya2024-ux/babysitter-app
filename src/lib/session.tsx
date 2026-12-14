@@ -2,6 +2,7 @@
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { auth, db } from './firebase';
 import { registerForAlerts } from './push';
@@ -15,10 +16,17 @@ interface Session {
   isAdmin: boolean;
   refresh: () => Promise<void>;
   logOut: () => Promise<void>;
+  /** True after the app found that this account was deleted (for example by the admin). */
+  accountRemoved: boolean;
+  dismissRemoved: () => void;
 }
+
+/** Errors that mean the account no longer exists or may not be used. */
+const GONE = ['auth/user-not-found', 'auth/user-token-expired', 'auth/user-disabled', 'auth/invalid-user-token'];
 
 const Ctx = createContext<Session>({
   loading: true, user: null, role: null, isAdmin: false, refresh: async () => {}, logOut: async () => {},
+  accountRemoved: false, dismissRemoved: () => {},
 });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -26,6 +34,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [accountRemoved, setAccountRemoved] = useState(false);
 
   async function load(u: User | null) {
     if (!u) { setRole(null); setIsAdmin(false); return; }
@@ -44,11 +53,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }), []);
 
+  // Check that the account still exists: when the app opens, when it comes back to the front,
+  // and every minute while it is open. If it was deleted, sign out and say so.
+  useEffect(() => {
+    if (!user) return;
+    let stopped = false;
+    const check = async () => {
+      const u = auth.currentUser;
+      if (stopped || !u) return;
+      try {
+        await u.reload();
+      } catch (e) {
+        const code = (e as { code?: string })?.code ?? '';
+        if (GONE.includes(code)) {
+          setAccountRemoved(true);
+          await signOut(auth).catch(() => {});
+        } else logError('account-check', e); // e.g. no internet: try again later
+      }
+    };
+    void check();
+    const timer = setInterval(check, 60_000);
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void check(); });
+    return () => { stopped = true; clearInterval(timer); sub.remove(); };
+  }, [user]);
+
   return (
     <Ctx.Provider value={{
       loading, user, role, isAdmin,
       refresh: () => load(auth.currentUser),
       logOut: () => signOut(auth),
+      accountRemoved, dismissRemoved: () => setAccountRemoved(false),
     }}>
       {children}
     </Ctx.Provider>

@@ -4,11 +4,12 @@ import { useFonts } from 'expo-font';
 import { router, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { firebaseConfigured } from '@/lib/firebase';
 import { SessionProvider, useSession } from '@/lib/session';
-import { P, Screen } from '@/ui/kit';
+import { Button, Card, H2, P, Screen } from '@/ui/kit';
 import { colors } from '@/ui/theme';
 
 const TITLES: Record<string, string> = {
@@ -27,6 +28,29 @@ function SignInGuard() {
   }, [loading, user, top]);
   return null;
 }
+
+/** Shown when the app finds that this account was deleted (for example by the admin). */
+function AccountRemovedNotice() {
+  const { accountRemoved, dismissRemoved } = useSession();
+  if (!accountRemoved) return null;
+  const ok = () => { dismissRemoved(); router.replace('/'); };
+  return (
+    <Modal transparent animationType="none" visible onRequestClose={ok}>
+      <View style={s.backdrop}>
+        <Card style={s.box}>
+          <H2>Your account has been deleted</H2>
+          <P muted>This account no longer exists, so you have been signed out. If you think this is a mistake, please contact us. You can always sign up again.</P>
+          <Button title="OK" onPress={ok} />
+        </Card>
+      </View>
+    </Modal>
+  );
+}
+
+const s = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  box: { width: '100%', maxWidth: 420, gap: 12, backgroundColor: colors.panel, opacity: 1 },
+});
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -48,6 +72,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <SessionProvider>
         <SignInGuard />
+        <AccountRemovedNotice />
         <StatusBar style="light" />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, gestureEnabled: true, fullScreenGestureEnabled: true, animation: 'slide_from_right' }}>
           {Object.entries(TITLES).map(([name, title]) => <Stack.Screen key={name} name={name} options={{ title }} />)}
