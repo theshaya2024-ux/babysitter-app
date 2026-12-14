@@ -45,6 +45,21 @@ async function step(p, who, label, fn) {
   }
 }
 
+// ---- is the newest version served (no stale copies)? ----
+for (const u of ['/', '/sign-up']) {
+  const r = await fetch(B + u); console.log(`cache rule for ${u}:`, r.headers.get('cache-control'));
+}
+
+// ---- the "Under 18? A parent signs her up" link works on the first tap ----
+const kid = await page('under18');
+await step(kid, 'under18', 'first tap on the under-18 link', async () => {
+  await kid.goto(B); await see(kid, 'Become a Babysitter');
+  await kid.getByText('A parent signs her up', { exact: false }).locator('visible=true').first().click({ timeout: 8000 });
+  await see(kid, 'Create your account', 8000);
+  console.log('  says "A parent signing up my daughter":', await kid.getByText('A parent signing up my daughter').locator('visible=true').count() > 0);
+});
+await kid.close();
+
 // ---- parent adds a daughter ----
 const dad = await page('father');
 await step(dad, 'father', 'sign up', async () => {

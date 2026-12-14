@@ -68,6 +68,10 @@
             {
               "key": "Content-Security-Policy",
               "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://www.google.com; font-src 'self' data:; connect-src 'self' blob: data: https://*.googleapis.com https://*.cloudfunctions.net https://*.run.app wss://*.firebaseio.com https://*.firebaseio.com; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
             }
           ]
         },
@@ -131,6 +135,10 @@
             {
               "key": "X-Robots-Tag",
               "value": "noindex, nofollow"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
             }
           ]
         },
