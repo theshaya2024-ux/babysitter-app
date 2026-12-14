@@ -69,64 +69,103 @@ export default function FamilyHome() {
     );
   };
 
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const stepsLeft = 3 - stepsDone;
+
   return (
-    <Screen home title={family.familyName ? `${family.familyName} family` : 'My family'} subtitle="A trusted babysitter, a few taps away.">
+    <Screen home title={family.familyName ? `The ${family.familyName} family` : 'My family'} subtitle={`${greeting}! A trusted babysitter is a few taps away.`}>
       <AlertsBox uid={user.uid} />
 
-      {ready ? (
-        <View style={st.hero}>
-          <View style={st.heroTop}>
-            <Text style={st.heroTitle}>Ready to book</Text>
-            <Pill text="✓ Verified" tone="ok" />
-          </View>
-          <Text style={st.heroText}>
-            {freeLeft > 0 ? `Your next ${freeLeft === 1 ? 'booking is' : `${freeLeft} bookings are`} free of the app fee.` : 'Pick a time and the pay. Girls nearby get it right away.'}
-          </Text>
-          <Button kind="gold" size="lg" title="Book a babysitter" onPress={() => router.push('/family/book')} />
+      {/* 1. The main action: always at the top, big and easy to find. */}
+      <View style={st.hero}>
+        <View style={st.heroRing} pointerEvents="none" />
+        <View style={st.heroTop}>
+          <Text style={st.heroTitle}>{ready ? 'Ready to book' : 'Almost ready to book'}</Text>
+          {ready ? <Pill text="✓ Verified" tone="ok" /> : <Pill text={`${stepsDone} of 3 done`} tone="lamp" />}
         </View>
-      ) : (
-        <Card tone={family.status === 'rejected' ? 'bad' : undefined} accent="gold">
-          <Row><H2>Before your first booking</H2><Pill text={`${stepsDone} of 3 done`} tone="lamp" /></Row>
-          <P muted>For the girls’ safety, every family is checked once.</P>
-          <Step n={1} done={idsDone} title="Both IDs: husband and wife"
-            text={family.status === 'rejected' ? (family.reviewNote || 'We couldn’t approve the IDs. Please check the photos.') : idsDone ? 'Sent.' : 'A photo of each ID. Only Babysitter.com staff see them.'}
-            action={!idsDone || family.status === 'rejected' ? { title: 'Add IDs', onPress: () => router.push('/family/profile') } : undefined} />
-          <Step n={2} done={family.status === 'verified'} title="We approve you"
-            text={family.status === 'verified' ? 'Approved.' : family.status === 'pending' ? 'We’re checking your IDs. Usually within a few hours; we’ll text you.' : 'After you send your IDs.'} />
-          <Step n={3} done={Boolean(family.card)} title="A card" last
-            text={family.card ? `${cap(family.card.brand)} ···· ${family.card.last4}` : 'Entered on Stripe’s secure page. Nothing is charged until a job is done.'}
-            action={!family.card ? { title: 'Add a card', onPress: addCard, busy: cardBusy } : undefined} />
-          <ErrorText text={cardError} />
-          <Button size="lg" title="Book a babysitter" disabled onPress={() => undefined} />
-        </Card>
-      )}
+        <Text style={st.heroText}>
+          {ready
+            ? (freeLeft > 0 ? `Your next ${freeLeft === 1 ? 'booking is' : `${freeLeft} bookings are`} free of the app fee.` : 'Pick a time and the pay. Girls nearby get it right away.')
+            : `Finish ${stepsLeft === 1 ? 'the last step' : `${stepsLeft} short steps`} below, then you can book.`}
+        </Text>
+        {!ready && <Bar value={stepsDone / 3} />}
+        <Button kind="gold" size="lg" title="Book a Babysitter" disabled={!ready} onPress={() => router.push('/family/book')} />
+      </View>
 
-      <Section title="Upcoming" right={upcoming.length ? <Pill text={String(upcoming.length)} tone="muted" /> : undefined}>
-        {upcoming.length === 0 ? (
-          <View style={st.empty}>
-            <Text style={st.emptyTitle}>No bookings yet</Text>
-            <Text style={st.emptyText}>Your bookings will show up here, with live updates.</Text>
-          </View>
-        ) : upcoming.map((j) => jobCard(j))}
-      </Section>
-
-      {past.length > 0 && <Section title="Past bookings">{past.map((j) => jobCard(j, true))}</Section>}
-
-      <Section title="Account">
-        {ready && (
+      {/* 2. Safety checks and card. */}
+      <Section title="Verification" right={ready ? <Pill text="All set" tone="ok" dot /> : undefined}>
+        {ready ? (
           <Card>
-            <Row><H2>Your card</H2><Pill text={`${cap(family.card!.brand)} ···· ${family.card!.last4}`} tone="ok" /></Row>
+            <Check text="Both IDs sent (husband and wife)" />
+            <Check text="Approved by Babysitter.com" />
+            <Check text={`Card: ${cap(family.card!.brand)} ···· ${family.card!.last4}`} />
             <P muted>When you book, the amount is held on this card. It is only charged after the babysitter says she finished and you confirm.</P>
             <ErrorText text={cardError} />
-            <Button kind="ghost" title="Change card" onPress={addCard} busy={cardBusy} />
+            <Button kind="outline" title="Change card" onPress={addCard} busy={cardBusy} />
+          </Card>
+        ) : (
+          <Card tone={family.status === 'rejected' ? 'bad' : undefined} accent="gold">
+            <H2>Before your first booking</H2>
+            <P muted>For the girls’ safety, every family is checked once.</P>
+            <Step n={1} done={idsDone} title="Both IDs: husband and wife"
+              text={family.status === 'rejected' ? (family.reviewNote || 'We couldn’t approve the IDs. Please check the photos.') : idsDone ? 'Sent.' : 'A photo of each ID. Only Babysitter.com staff see them.'}
+              action={!idsDone || family.status === 'rejected' ? { title: 'Add IDs', onPress: () => router.push('/family/profile') } : undefined} />
+            <Step n={2} done={family.status === 'verified'} title="We approve you"
+              text={family.status === 'verified' ? 'Approved.' : family.status === 'pending' ? 'We’re checking your IDs. Usually within a few hours; we’ll text you.' : 'After you send your IDs.'} />
+            <Step n={3} done={Boolean(family.card)} title="A payment card" last
+              text={family.card ? `${cap(family.card.brand)} ···· ${family.card.last4}` : 'Entered on Stripe’s secure page. Nothing is charged until a job is done.'}
+              action={!family.card ? { title: 'Add a card', onPress: addCard, busy: cardBusy } : undefined} />
+            <ErrorText text={cardError} />
           </Card>
         )}
+      </Section>
+
+      {/* 3. Bookings. */}
+      <Section title="Upcoming bookings" right={upcoming.length ? <Pill text={String(upcoming.length)} tone="muted" /> : undefined}>
+        {upcoming.length === 0 ? (
+          <View style={st.empty}>
+            <View style={st.emptyIcon}><Text style={st.emptyIconText}>◷</Text></View>
+            <Text style={st.emptyTitle}>No upcoming bookings</Text>
+            <Text style={st.emptyText}>{ready ? 'Tap “Book a Babysitter” above. Your bookings will show here with live updates.' : 'Once you’re verified, your bookings will show here with live updates.'}</Text>
+          </View>
+        ) : (
+          <>
+            <Text style={st.tip}>Tap a booking to see details, the babysitter, and what to do next.</Text>
+            {upcoming.map((j) => jobCard(j))}
+          </>
+        )}
+      </Section>
+
+      {past.length > 0 && <Section title="Past bookings" right={<Pill text={String(past.length)} tone="muted" />}>{past.map((j) => jobCard(j, true))}</Section>}
+
+      {/* 4. Account settings. */}
+      <Section title="Account settings">
         <ListGroup>
           <ListRow title="Family details" subtitle="Names, phone, address and IDs" onPress={() => router.push('/family/profile')} />
+          {family.card ? <ListRow title="Payment card" subtitle={`${cap(family.card.brand)} ···· ${family.card.last4}`} onPress={addCard} /> : null}
           <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
         </ListGroup>
       </Section>
     </Screen>
+  );
+}
+
+/** A thin gold progress bar (0 to 1). */
+function Bar({ value }: { value: number }) {
+  return (
+    <View style={st.bar} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}>
+      <View style={[st.barFill, { width: `${Math.max(6, value * 100)}%` }]} />
+    </View>
+  );
+}
+
+function Check({ text }: { text: string }) {
+  return (
+    <View style={st.check}>
+      <View style={st.checkDot}><Text style={st.checkMark}>✓</Text></View>
+      <Text style={st.checkText}>{text}</Text>
+    </View>
   );
 }
 
@@ -146,7 +185,17 @@ function Step({ n, done, title, text, action, last }: { n: number; done: boolean
 }
 
 const st = StyleSheet.create({
-  hero: { backgroundColor: colors.primary, borderRadius: radius.lg, padding: 22, gap: 14, boxShadow: shadow.raised },
+  hero: { backgroundColor: colors.primary, borderRadius: radius.xl, padding: 24, gap: 14, boxShadow: shadow.raised, overflow: 'hidden', borderWidth: 1, borderColor: '#2f6a58' },
+  heroRing: { position: 'absolute', right: -60, top: -60, width: 180, height: 180, borderRadius: 90, borderWidth: 1.5, borderColor: 'rgba(196,160,90,0.45)' },
+  bar: { height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.16)', overflow: 'hidden' },
+  barFill: { height: 8, borderRadius: 4, backgroundColor: colors.gold },
+  check: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  checkDot: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.okSoft, alignItems: 'center', justifyContent: 'center' },
+  checkMark: { color: colors.ok, fontFamily: fonts.bold, fontSize: 13 },
+  checkText: { fontFamily: fonts.semi, fontSize: 15, color: colors.text, flex: 1 },
+  tip: { fontFamily: fonts.body, fontSize: 14, color: colors.muted },
+  emptyIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.goldSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  emptyIconText: { fontSize: 20, color: colors.honeyDeep },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
   heroTitle: { fontFamily: fonts.display, fontSize: 30, lineHeight: 36, color: '#fff' },
   heroText: { fontFamily: fonts.body, fontSize: 16, lineHeight: 23, color: '#d9e6de' },

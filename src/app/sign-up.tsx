@@ -1,16 +1,28 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { auth, db } from '@/lib/firebase';
 import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, Role, useSession } from '@/lib/session';
-import { Button, Choice, ErrorText, Field, H2, P, Screen, Select } from '@/ui/kit';
+import { Button, Card, ErrorText, Field, P, Screen, Select } from '@/ui/kit';
+import { colors, fonts, radius, shadow, space } from '@/ui/theme';
+
+/** The three kinds of account. The labels are what people tap (keep them exact). */
+const ROLES: { value: Role; label: string; note: string; icon: string }[] = [
+  { value: 'family', label: 'A family that needs a babysitter', note: 'Book trusted local babysitters for your children.', icon: '⌂' },
+  { value: 'parent', label: 'A father signing up my daughter', note: 'For girls under 18. You manage her jobs and payments.', icon: '♡' },
+  { value: 'sitter', label: 'A babysitter, 18 or older', note: 'Find babysitting jobs within walking distance.', icon: '★' },
+];
+
+type FieldKey = 'name' | 'husband' | 'wife' | 'phone' | 'address' | 'email' | 'password';
 
 /**
- * Create an account. Everyone gives their name(s), phone and address here.
+ * Create an account, in 5 clear steps. Everyone gives their name(s), phone and address here.
  * Families can then look around the app; to book they add both IDs and a card.
+ * (What is saved to Firebase and where people go next is unchanged — only the layout and messages are new.)
  */
 export default function SignUp() {
   const params = useLocalSearchParams<{ role?: string }>();
@@ -26,12 +38,38 @@ export default function SignUp() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errs, setErrs] = useState<Partial<Record<FieldKey, string>>>({});
   const family = role === 'family';
 
+  /** Clear a field's red message as soon as the person starts fixing it. */
+  const edit = (k: FieldKey, set: (v: string) => void) => (v: string) => {
+    set(v);
+    if (errs[k]) setErrs((e) => ({ ...e, [k]: undefined }));
+  };
+
+  /** Same checks as before, but every problem is shown next to its own box, all at once. */
+  function check() {
+    const e: Partial<Record<FieldKey, string>> = {};
+    if (family) {
+      if (!husband.trim()) e.husband = 'Please type the husband’s full name.';
+      if (!wife.trim()) e.wife = 'Please type the wife’s full name.';
+    } else if (!name.trim()) e.name = 'Please type your full name.';
+    const digits = phone.replace(/\D/g, '').length;
+    if (digits < 10) e.phone = digits === 0 ? 'Please type your phone number.' : 'This number looks too short. Use all 10 digits, like 718 555 0123.';
+    if (!address.trim()) e.address = 'Please type your home address (street and number).';
+    if (!email.trim()) e.email = 'Please type your email address.';
+    if (password.length < 8) e.password = password ? `Your password needs at least 8 characters (now ${password.length}).` : 'Please choose a password (at least 8 characters).';
+    return e;
+  }
+
   async function go() {
-    if (family ? !husband.trim() || !wife.trim() : !name.trim()) { setError(family ? 'Type the husband’s and the wife’s names.' : 'Type your name.'); return; }
-    if (phone.replace(/\D/g, '').length < 10) { setError('Type your phone number.'); return; }
-    if (!address.trim()) { setError('Type your home address.'); return; }
+    const e = check();
+    setErrs(e);
+    if (Object.keys(e).length) {
+      const n = Object.keys(e).length;
+      setError(n === 1 ? 'One thing still needs fixing — see the red message above.' : `${n} things still need fixing — see the red messages above.`);
+      return;
+    }
     setBusy(true); setError(null);
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -50,35 +88,120 @@ export default function SignUp() {
       }
       await refresh();
       router.replace(family ? '/family' : role === 'sitter' ? '/sitter/profile' : { pathname: '/parent/daughter', params: { first: '1' } });
-    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
   }
 
+  const done = {
+    2: family ? !!husband.trim() && !!wife.trim() : !!name.trim(),
+    3: phone.replace(/\D/g, '').length >= 10 && !!address.trim(),
+    5: !!email.trim() && password.length >= 8,
+  };
+
   return (
-    <Screen title="Create your account">
-      <Choice label="I am" value={role} onChange={setRole} options={[
-        { value: 'family', label: 'A family that needs a babysitter' },
-        { value: 'parent', label: 'A father signing up my daughter' },
-        { value: 'sitter', label: 'A babysitter, 18 or older' },
-      ]} />
+    <Screen title="Create your account" subtitle="5 short steps · about 2 minutes">
+      <Text style={st.legendText}><Text style={st.star}>*</Text> means the box must be filled in.</Text>
 
-      {family ? (
-        <>
-          <Field label="Husband’s full name" value={husband} onChangeText={setHusband} />
-          <Field label="Wife’s full name" value={wife} onChangeText={setWife} />
-        </>
-      ) : <Field label="Your full name" value={name} onChangeText={setName} autoComplete="name" />}
-      <Field label="Phone number" hint="We text updates here." value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" />
-      <Field label="Home address" placeholder="1456 52nd St, Brooklyn, NY" hint={family ? 'Only the babysitter who takes your job sees it.' : 'Used to find jobs within walking distance. Families never see it.'}
-        value={address} onChangeText={setAddress} autoComplete="street-address" />
-      <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
+      <Step n={1} title="Choose account type" done>
+        <View style={st.roles} accessibilityRole="radiogroup">
+          {ROLES.map((r) => {
+            const on = r.value === role;
+            return (
+              <Pressable key={r.value} accessibilityRole="button" accessibilityLabel={r.label} accessibilityState={{ selected: on }}
+                onPress={() => { setRole(r.value); setErrs({}); setError(null); }}
+                style={({ pressed }) => [st.role, on && st.roleOn, pressed && !on && st.rolePressed]}>
+                <View style={[st.roleIcon, on && st.roleIconOn]}><Text style={[st.roleIconText, on && { color: colors.primaryDeep }]}>{r.icon}</Text></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[st.roleTitle, on && { color: '#fff' }]}>{r.label}</Text>
+                  <Text style={[st.roleNote, on && { color: 'rgba(255,255,255,0.82)' }]}>{r.note}</Text>
+                </View>
+                <View style={[st.radio, on && st.radioOn]}>{on ? <View style={st.radioDot} /> : null}</View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Step>
 
-      <H2>Sign-in details</H2>
-      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
-      <Field label="Password" hint="At least 8 characters" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
-      {family && <P muted>You can look around right away. Before your first booking you’ll add both IDs (husband and wife) and a card.</P>}
+      <Step n={2} title="Personal details" done={done[2]}
+        note={family ? 'Both parents’ names, the way they appear on your IDs.' : role === 'parent' ? 'Your own name (the father). You’ll add your daughter next.' : 'Your name, the way it appears on your ID.'}>
+        {family ? (
+          <>
+            <Field label="Husband’s full name" required placeholder="e.g. Moshe Klein" value={husband} onChangeText={edit('husband', setHusband)} error={errs.husband} autoComplete="name" />
+            <Field label="Wife’s full name" required placeholder="e.g. Rivky Klein" value={wife} onChangeText={edit('wife', setWife)} error={errs.wife} />
+          </>
+        ) : <Field label="Your full name" required placeholder="First and last name" value={name} onChangeText={edit('name', setName)} error={errs.name} autoComplete="name" />}
+      </Step>
+
+      <Step n={3} title="Phone and address" done={done[3]}>
+        <Field label="Phone number" required placeholder="718 555 0123" hint="We text booking updates here." value={phone} onChangeText={edit('phone', setPhone)} error={errs.phone} keyboardType="phone-pad" autoComplete="tel" />
+        <Field label="Home address" required placeholder="1456 52nd St, Brooklyn, NY" hint={family ? 'Only the babysitter who takes your job sees it.' : 'Used to find jobs within walking distance. Families never see it.'}
+          value={address} onChangeText={edit('address', setAddress)} error={errs.address} autoComplete="street-address" />
+      </Step>
+
+      <Step n={4} title="Neighborhood" done note="Tap the box to choose from the list.">
+        <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
+      </Step>
+
+      <Step n={5} title="Sign-in details" done={done[5]} note="You’ll use these to sign in next time." last>
+        <Field label="Email" required placeholder="name@example.com" value={email} onChangeText={edit('email', setEmail)} error={errs.email} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+        <Field label="Password" required hint="At least 8 characters" value={password} onChangeText={edit('password', setPassword)} error={errs.password} secureTextEntry autoComplete="new-password" />
+      </Step>
+
+      {family && (
+        <Card tone="gold" accent="gold">
+          <Text style={st.noteTitle}>Before your first booking</Text>
+          <P muted>You can look around right away. Before your first booking you’ll add both IDs (husband and wife) and a card.</P>
+        </Card>
+      )}
       <ErrorText text={error} />
-      <Button title="Create account" onPress={go} busy={busy} disabled={!email || password.length < 8} />
-      <P muted>By signing up you agree to the terms of use and privacy policy.</P>
+      <Button title="Create account" onPress={go} busy={busy} size="lg" />
+      <P muted style={{ textAlign: 'center' }}>By signing up you agree to the terms of use and privacy policy.</P>
     </Screen>
   );
 }
+
+/** A numbered step: a circle with the number (a ✓ once filled in), a title, and its boxes. */
+function Step({ n, title, note, done, last, children }: { n: number; title: string; note?: string; done?: boolean; last?: boolean; children: ReactNode }) {
+  return (
+    <View style={st.step}>
+      <View style={st.rail}>
+        <View style={[st.num, done && st.numDone]}><Text style={[st.numText, done && { color: '#fff' }]}>{done ? '✓' : n}</Text></View>
+        {!last && <View style={st.line} />}
+      </View>
+      <View style={st.body}>
+        <Text style={st.stepEyebrow}>Step {n} of 5</Text>
+        <Text style={st.stepTitle} accessibilityRole="header">{title}</Text>
+        {note ? <Text style={st.stepNote}>{note}</Text> : null}
+        <View style={st.card}>{children}</View>
+      </View>
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  legendText: { fontFamily: fonts.body, fontSize: 14, color: colors.muted },
+  star: { color: colors.honeyDeep, fontFamily: fonts.bold },
+  step: { flexDirection: 'row', gap: space.md },
+  rail: { alignItems: 'center', width: 32 },
+  num: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: colors.gold, backgroundColor: colors.goldSoft, alignItems: 'center', justifyContent: 'center' },
+  numDone: { backgroundColor: colors.primary, borderColor: colors.primary },
+  numText: { fontFamily: fonts.bold, fontSize: 15, color: colors.primaryDeep },
+  line: { flex: 1, width: 2, backgroundColor: colors.line, marginTop: space.xs },
+  body: { flex: 1, paddingBottom: space.xl, gap: 2 },
+  stepEyebrow: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', color: colors.honeyDeep, marginTop: 6 },
+  stepTitle: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, color: colors.text },
+  stepNote: { fontFamily: fonts.body, fontSize: 15, lineHeight: 21, color: colors.muted },
+  card: { marginTop: space.md, backgroundColor: colors.panel, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: space.lg, gap: space.md, boxShadow: shadow.card },
+  roles: { gap: space.sm },
+  role: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.panelAlt },
+  roleOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  rolePressed: { borderColor: colors.gold },
+  roleIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.goldSoft, alignItems: 'center', justifyContent: 'center' },
+  roleIconOn: { backgroundColor: colors.gold },
+  roleIconText: { fontSize: 18, color: colors.honeyDeep },
+  roleTitle: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 21, color: colors.text },
+  roleNote: { fontFamily: fonts.body, fontSize: 14, lineHeight: 19, color: colors.muted, marginTop: 2 },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.lineStrong, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { borderColor: colors.gold, backgroundColor: '#fff' },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.gold },
+  noteTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.text, marginBottom: 2 },
+});

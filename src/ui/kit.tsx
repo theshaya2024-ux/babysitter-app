@@ -134,15 +134,20 @@ export function ListRow({ title, subtitle, onPress, right, danger, last }: {
 
 // ---------- form ----------
 
-export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+/**
+ * A labeled text box. `required` adds a gold * to the label; `error` turns the box red
+ * and shows the message right under it (read out by screen readers).
+ */
+export function Field({ label, hint, required, error, ...props }: TextInputProps & { label: string; hint?: string; required?: boolean; error?: string | null }) {
   const [focus, setFocus] = useState(false);
   return (
     <View style={s.field}>
-      <Text style={s.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} placeholderTextColor={colors.faint} {...props}
+      <Text style={s.label}>{label}{required ? <Text style={s.required}> *</Text> : null}</Text>
+      <TextInput accessibilityLabel={label} accessibilityHint={error ?? hint} placeholderTextColor={colors.faint} {...props}
         onFocus={(e) => { setFocus(true); props.onFocus?.(e); }} onBlur={(e) => { setFocus(false); props.onBlur?.(e); }}
-        style={[s.input, focus && s.inputFocus, props.style]} />
-      {hint ? <Text style={s.hint}>{hint}</Text> : null}
+        style={[s.input, focus && s.inputFocus, error ? s.inputError : null, props.style]} />
+      {error ? <Text style={s.fieldError} accessibilityLiveRegion="polite">{error}</Text>
+        : hint ? <Text style={s.hint}>{hint}</Text> : null}
     </View>
   );
 }
@@ -424,6 +429,9 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.panel, borderRadius: radius.md,
     paddingHorizontal: 15, paddingVertical: 13, fontSize: 16, fontFamily: fonts.body, color: colors.text, minHeight: 50,
   },
+  required: { color: colors.honeyDeep, fontFamily: fonts.bold },
+  inputError: { borderColor: colors.bad, backgroundColor: '#fffafa' },
+  fieldError: { fontSize: 14, lineHeight: 19, fontFamily: fonts.semi, color: colors.bad },
   inputFocus: { borderColor: colors.primary, boxShadow: `0px 0px 0px 3px ${colors.primarySoft}` },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chipsRow: { flexDirection: 'row', gap: 8, paddingRight: 8 },

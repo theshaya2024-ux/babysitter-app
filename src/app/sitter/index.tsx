@@ -11,7 +11,7 @@ import { errorText, useSession } from '@/lib/session';
 import { AlertsBox } from '@/ui/alerts';
 import { BookingCard, OfferCard } from '@/ui/cards';
 import { Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pill, Progress, Row, Screen, Section } from '@/ui/kit';
-import { colors, fonts, radius } from '@/ui/theme';
+import { colors, fonts, radius, shadow } from '@/ui/theme';
 
 interface Me { firstName: string; status: string }
 interface Offer { id: string; walkMinutes: number; summary: { date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number } }
@@ -61,6 +61,8 @@ export default function SitterHome() {
   });
   const act = (name: string, jobId: string) => run(name + jobId, () => httpsCallable(functions, name)({ jobId }));
 
+  const earningsAhead = jobs.reduce((sum, j) => sum + (j.sitterTotalCents || 0), 0);
+
   return (
     <Screen home title={`Hi ${me.firstName}`} subtitle="Babysitting jobs near you, at the pay you choose.">
       <AlertsBox uid={user.uid} />
@@ -71,41 +73,54 @@ export default function SitterHome() {
       {me.status === 'paused' && (
         <Card><Row><H2>Job alerts are paused</H2><Pill text="Paused" tone="muted" /></Row><P muted>Turn them back on in My settings.</P></Card>)}
 
-      <Section title="Available jobs" right={offers.length ? <Pill text={`${offers.length} new`} tone="lamp" dot /> : undefined}>
+      {/* At a glance */}
+      <View style={st.glance}>
+        <Glance value={String(offers.length)} label={offers.length === 1 ? 'new offer' : 'new offers'} highlight={offers.length > 0} />
+        <Glance value={String(jobs.length)} label={jobs.length === 1 ? 'upcoming job' : 'upcoming jobs'} />
+        <Glance value={dollars(earningsAhead)} label="pay coming" />
+      </View>
+
+      {/* 1. New job offers */}
+      <Section title="New job offers" right={offers.length ? <Pill text={`${offers.length} new`} tone="lamp" dot /> : undefined}>
         {offers.map((o) => (
-          <OfferCard key={o.id} eyebrow={o.summary.area}
+          <OfferCard key={o.id} area={o.summary.area}
             when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
             where={`${o.summary.hours} hours · ${o.summary.kids} ${o.summary.kids === 1 ? 'child' : 'children'}`}
             pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes}>
-            <View style={{ flex: 2, minWidth: 160 }}><Button title="Take this job" onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
-            <View style={{ flex: 1, minWidth: 90 }}><Button kind="ghost" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>
+            <View style={{ flex: 2, minWidth: 160 }}><Button size="lg" title="Take this job" onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
+            <View style={{ flex: 1, minWidth: 90 }}><Button size="lg" kind="outline" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>
           </OfferCard>
         ))}
         {!offers.length && (
           <View style={st.empty}>
-            <Text style={st.emptyTitle}>{me.status === 'approved' ? 'No new jobs right now' : 'Jobs show up here'}</Text>
+            <View style={st.emptyIcon}><Text style={st.emptyIconText}>✦</Text></View>
+            <Text style={st.emptyTitle}>{me.status === 'approved' ? 'No new jobs right now' : 'Job offers show up here'}</Text>
             <Text style={st.emptyText}>{me.status === 'approved' ? 'We’ll alert you when a family near you books.' : 'Once you’re approved, families near you appear here.'}</Text>
           </View>
         )}
       </Section>
 
-      {jobs.length > 0 && (
-        <Section title="My jobs">
-          {jobs.map((j) => (
-            <BookingCard key={j.id} date={j.date} when={`${dateLabel(j.date)} · ${timeLabel(j.startTime)}`}
-              details={`${j.familyName} · ${j.hours} hours`}
-              amount={dollars(j.sitterTotalCents)} amountLabel={bankReady ? 'to your bank' : 'waits for your bank'}
-              status={j.status === 'arrived' ? { text: 'Arrived ✓', tone: 'ok' } : { text: 'Booked', tone: 'info' }}>
-              {j.address ? <P><Text style={{ fontWeight: '700' }}>Address: </Text>{j.address}</P> : null}
-              <Progress steps={['Booked', 'Arrived', 'Finished', 'Paid']} current={j.doneBySitter ? 2 : j.status === 'arrived' ? 1 : 0} />
-              {j.status === 'accepted' && <Button kind="dark" title="I arrived" onPress={() => act('checkIn', j.id)} busy={busy === 'checkIn' + j.id} />}
-              {j.doneBySitter ? <P muted>You said you finished. The family was told; they confirm and you get paid.</P>
-                : now >= j.startAt.toMillis() && <Button title="I finished" onPress={() => act('confirmDone', j.id)} busy={busy === 'confirmDone' + j.id} />}
-            </BookingCard>
-          ))}
-        </Section>
-      )}
+      {/* 2. Upcoming jobs and their progress */}
+      <Section title="Upcoming jobs" right={jobs.length ? <Pill text={String(jobs.length)} tone="muted" /> : undefined}>
+        {jobs.length === 0 ? (
+          <Text style={st.quiet}>Jobs you take show up here, with the address and each step.</Text>
+        ) : jobs.map((j) => (
+          <BookingCard key={j.id} date={j.date} when={`${dateLabel(j.date)} · ${timeLabel(j.startTime)}`}
+            details={`${j.familyName} · ${j.hours} hours`}
+            amount={dollars(j.sitterTotalCents)} amountLabel={bankReady ? 'to your bank' : 'waits for your bank'}
+            status={j.status === 'arrived' ? { text: 'Arrived ✓', tone: 'ok' } : { text: 'Booked', tone: 'info' }}>
+            {j.address ? (
+              <View style={st.addr}><View style={st.pin} /><Text style={st.addrText}><Text style={{ fontFamily: fonts.bold }}>Address: </Text>{j.address}</Text></View>
+            ) : null}
+            <Progress steps={['Booked', 'Arrived', 'Finished', 'Paid']} current={j.doneBySitter ? 2 : j.status === 'arrived' ? 1 : 0} />
+            {j.status === 'accepted' && <Button kind="dark" title="I arrived" onPress={() => act('checkIn', j.id)} busy={busy === 'checkIn' + j.id} />}
+            {j.doneBySitter ? <P muted>You said you finished. The family was told; they confirm and you get paid.</P>
+              : now >= j.startAt.toMillis() && <Button title="I finished" onPress={() => act('confirmDone', j.id)} busy={busy === 'confirmDone' + j.id} />}
+          </BookingCard>
+        ))}
+      </Section>
 
+      {/* 3. Bank and payment status */}
       <Section title="Payments">
         <Card accent={bankReady ? 'green' : 'gold'}>
           <View style={st.bankTop}>
@@ -116,14 +131,21 @@ export default function SitterHome() {
             </View>
             {bankReady ? <Pill text="✓ Connected" tone="ok" /> : <Pill text="Not connected" tone="lamp" />}
           </View>
+          {jobs.length > 0 && (
+            <View style={st.payRow}>
+              <Text style={st.payRowLabel}>Pay from upcoming jobs</Text>
+              <Text style={st.payRowValue}>{dollars(earningsAhead)}</Text>
+            </View>
+          )}
           <P muted={Boolean(bankReady)}>{bankReady ? 'Your pay goes to this account after each job.' : 'Connect your bank so you can get paid. It is done on Stripe’s secure page. Pay you earn before that waits for you.'}</P>
           {!bankReady && <Button title="Connect my bank" onPress={() => run('bank', () => openStripeStep('startPayoutSetup'))} busy={busy === 'bank'} />}
         </Card>
       </Section>
 
-      <Section title="Account">
+      {/* 4. Profile and availability */}
+      <Section title="Profile and availability">
         <ListGroup>
-          <ListRow title="My settings" subtitle="Pay, walking distance, days and photo ID" onPress={() => router.push('/sitter/profile')} />
+          <ListRow title="My settings" subtitle="Availability, pay, walking distance and photo ID" onPress={() => router.push('/sitter/profile')} />
           <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
         </ListGroup>
       </Section>
@@ -131,7 +153,30 @@ export default function SitterHome() {
   );
 }
 
+function Glance({ value, label, highlight }: { value: string; label: string; highlight?: boolean }) {
+  return (
+    <View style={[st.glanceBox, highlight && st.glanceHot]}>
+      <Text style={[st.glanceValue, highlight && { color: '#fff' }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      <Text style={[st.glanceLabel, highlight && { color: 'rgba(255,255,255,0.85)' }]}>{label}</Text>
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
+  glance: { flexDirection: 'row', gap: 10 },
+  glanceBox: { flex: 1, backgroundColor: colors.panel, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, paddingVertical: 12, paddingHorizontal: 12, gap: 2, boxShadow: shadow.card },
+  glanceHot: { backgroundColor: colors.primary, borderColor: colors.primary },
+  glanceValue: { fontFamily: fonts.display, fontSize: 24, lineHeight: 30, color: colors.primaryDeep, fontVariant: ['tabular-nums'] },
+  glanceLabel: { fontFamily: fonts.semi, fontSize: 12, color: colors.muted },
+  emptyIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.goldSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  emptyIconText: { fontSize: 18, color: colors.honeyDeep },
+  quiet: { fontFamily: fonts.body, fontSize: 14, color: colors.muted },
+  addr: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  pin: { width: 10, height: 10, borderRadius: 5, borderWidth: 2.5, borderColor: colors.primary, marginTop: 6 },
+  addrText: { flex: 1, fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.text },
+  payRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: colors.panelAlt, borderRadius: radius.md, padding: 12 },
+  payRowLabel: { fontFamily: fonts.semi, fontSize: 14, color: colors.muted },
+  payRowValue: { fontFamily: fonts.display, fontSize: 22, color: colors.text, fontVariant: ['tabular-nums'] },
   empty: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.lineStrong, borderRadius: radius.lg, padding: 22, alignItems: 'center', gap: 4 },
   emptyTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.text },
   emptyText: { fontFamily: fonts.body, fontSize: 14, color: colors.muted, textAlign: 'center' },

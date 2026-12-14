@@ -90,7 +90,7 @@ export default function ParentHome() {
           {offers.map((o) => (
             <OfferCard key={o.id} eyebrow={`For ${o.sitterName}`}
               when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
-              where={`${o.summary.area} · ${o.summary.hours} hours · ${o.summary.kids} ${o.summary.kids === 1 ? 'child' : 'children'}`}
+              area={o.summary.area} where={`${o.summary.hours} hours · ${o.summary.kids} ${o.summary.kids === 1 ? 'child' : 'children'}`}
               pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes}>
               <View style={{ flex: 2, minWidth: 160 }}><Button title={`Accept for ${o.sitterName}`} onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
               <View style={{ flex: 1, minWidth: 90 }}><Button kind="ghost" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>
