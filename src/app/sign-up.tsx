@@ -1,14 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { auth, db } from '@/lib/firebase';
 import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, Role, useSession } from '@/lib/session';
 import { Button, Card, ErrorText, Field, P, Screen, Select } from '@/ui/kit';
-import { colors, fonts, radius, shadow, space } from '@/ui/theme';
+import { Step } from '@/ui/steps';
+import { colors, fonts, radius, space } from '@/ui/theme';
 
 /** The three kinds of account. The labels are what people tap (keep them exact). */
 const ROLES: { value: Role; label: string; note: string; icon: string }[] = [
@@ -101,7 +102,7 @@ export default function SignUp() {
     <Screen title="Create your account" subtitle="5 short steps · about 2 minutes">
       <Text style={st.legendText}><Text style={st.star}>*</Text> means the box must be filled in.</Text>
 
-      <Step n={1} title="Choose account type" done>
+      <Step n={1} of={5} title="Choose account type" done>
         <View style={st.roles} accessibilityRole="radiogroup">
           {ROLES.map((r) => {
             const on = r.value === role;
@@ -121,7 +122,7 @@ export default function SignUp() {
         </View>
       </Step>
 
-      <Step n={2} title="Personal details" done={done[2]}
+      <Step n={2} of={5} title="Personal details" done={done[2]}
         note={family ? 'Both parents’ names, the way they appear on your IDs.' : role === 'parent' ? 'Your own name (the father). You’ll add your daughter next.' : 'Your name, the way it appears on your ID.'}>
         {family ? (
           <>
@@ -131,17 +132,17 @@ export default function SignUp() {
         ) : <Field label="Your full name" required placeholder="First and last name" value={name} onChangeText={edit('name', setName)} error={errs.name} autoComplete="name" />}
       </Step>
 
-      <Step n={3} title="Phone and address" done={done[3]}>
+      <Step n={3} of={5} title="Phone and address" done={done[3]}>
         <Field label="Phone number" required placeholder="718 555 0123" hint="We text booking updates here." value={phone} onChangeText={edit('phone', setPhone)} error={errs.phone} keyboardType="phone-pad" autoComplete="tel" />
         <Field label="Home address" required placeholder="1456 52nd St, Brooklyn, NY" hint={family ? 'Only the babysitter who takes your job sees it.' : 'Used to find jobs within walking distance. Families never see it.'}
           value={address} onChangeText={edit('address', setAddress)} error={errs.address} autoComplete="street-address" />
       </Step>
 
-      <Step n={4} title="Neighborhood" done note="Tap the box to choose from the list.">
+      <Step n={4} of={5} title="Neighborhood" done note="Tap the box to choose from the list.">
         <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
       </Step>
 
-      <Step n={5} title="Sign-in details" done={done[5]} note="You’ll use these to sign in next time." last>
+      <Step n={5} of={5} title="Sign-in details" done={done[5]} note="You’ll use these to sign in next time." last>
         <Field label="Email" required placeholder="name@example.com" value={email} onChangeText={edit('email', setEmail)} error={errs.email} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
         <Field label="Password" required hint="At least 8 characters" value={password} onChangeText={edit('password', setPassword)} error={errs.password} secureTextEntry autoComplete="new-password" />
       </Step>
@@ -159,38 +160,9 @@ export default function SignUp() {
   );
 }
 
-/** A numbered step: a circle with the number (a ✓ once filled in), a title, and its boxes. */
-function Step({ n, title, note, done, last, children }: { n: number; title: string; note?: string; done?: boolean; last?: boolean; children: ReactNode }) {
-  return (
-    <View style={st.step}>
-      <View style={st.rail}>
-        <View style={[st.num, done && st.numDone]}><Text style={[st.numText, done && { color: '#fff' }]}>{done ? '✓' : n}</Text></View>
-        {!last && <View style={st.line} />}
-      </View>
-      <View style={st.body}>
-        <Text style={st.stepEyebrow}>Step {n} of 5</Text>
-        <Text style={st.stepTitle} accessibilityRole="header">{title}</Text>
-        {note ? <Text style={st.stepNote}>{note}</Text> : null}
-        <View style={st.card}>{children}</View>
-      </View>
-    </View>
-  );
-}
-
 const st = StyleSheet.create({
   legendText: { fontFamily: fonts.body, fontSize: 14, color: colors.muted },
   star: { color: colors.honeyDeep, fontFamily: fonts.bold },
-  step: { flexDirection: 'row', gap: space.md },
-  rail: { alignItems: 'center', width: 32 },
-  num: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: colors.gold, backgroundColor: colors.goldSoft, alignItems: 'center', justifyContent: 'center' },
-  numDone: { backgroundColor: colors.primary, borderColor: colors.primary },
-  numText: { fontFamily: fonts.bold, fontSize: 15, color: colors.primaryDeep },
-  line: { flex: 1, width: 2, backgroundColor: colors.line, marginTop: space.xs },
-  body: { flex: 1, paddingBottom: space.xl, gap: 2 },
-  stepEyebrow: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', color: colors.honeyDeep, marginTop: 6 },
-  stepTitle: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, color: colors.text },
-  stepNote: { fontFamily: fonts.body, fontSize: 15, lineHeight: 21, color: colors.muted },
-  card: { marginTop: space.md, backgroundColor: colors.panel, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: space.lg, gap: space.md, boxShadow: shadow.card },
   roles: { gap: space.sm },
   role: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.panelAlt },
   roleOn: { backgroundColor: colors.primary, borderColor: colors.primary },

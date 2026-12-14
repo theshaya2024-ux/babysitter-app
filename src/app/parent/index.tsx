@@ -86,7 +86,7 @@ export default function ParentHome() {
       <ErrorText text={error} />
 
       {offers.length > 0 && (
-        <Section title="New jobs" right={<Pill text={`${offers.length} waiting`} tone="lamp" dot />}>
+        <Section title="New job offers" right={<Pill text={`${offers.length} waiting`} tone="lamp" dot />}>
           {offers.map((o) => (
             <OfferCard key={o.id} eyebrow={`For ${o.sitterName}`}
               when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
@@ -100,7 +100,7 @@ export default function ParentHome() {
       )}
 
       {jobs.length > 0 && (
-        <Section title="Booked jobs">
+        <Section title="Upcoming jobs">
           {jobs.map((j) => (
             <BookingCard key={j.id} date={j.date} when={`${j.sitterName}: ${dateLabel(j.date)}`}
               details={`${timeLabel(j.startTime)} · ${j.hours} hours · ${j.familyName}`}
@@ -167,7 +167,7 @@ export default function ParentHome() {
         </Card>
       </Section>
 
-      <Section title="Account">
+      <Section title="Account settings">
         <ListGroup>
           <ListRow title="Your details" subtitle="Name, phone and address" onPress={() => router.push('/parent/profile')} />
           <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
