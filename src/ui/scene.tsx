@@ -1,79 +1,53 @@
 /**
- * The calm band at the top of every screen: evergreen, with a quiet row of
- * neighborhood houses and a few warm lit windows.
+ * The band at the top of every screen: an elegant forest-green gradient with a
+ * soft light, a very fine woven texture, and a few thin gold lines.
+ * No pictures or illustrations, just color and texture.
  */
 import { memo } from 'react';
-import Svg, { Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Line, LinearGradient, Pattern, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-const W = 2400;
-
-function rand(seed: number) {
-  let s = seed;
-  return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-}
-
-interface House { x: number; w: number; h: number; roof: 'flat' | 'peak' | 'step'; windows: { x: number; y: number; lit: boolean }[] }
-
-function street(seed: number, base: number, minH: number, maxH: number, litShare: number): House[] {
-  const r = rand(seed);
-  const out: House[] = [];
-  let x = -10;
-  while (x < W + 10) {
-    const w = 46 + Math.round(r() * 46);
-    const h = minH + Math.round(r() * (maxH - minH));
-    const roof = r() < 0.45 ? 'peak' : r() < 0.6 ? 'step' : 'flat';
-    const windows: House['windows'] = [];
-    const cols = w > 70 ? 3 : 2;
-    const rows = Math.max(1, Math.floor((h - 22) / 22));
-    for (let row = 0; row < rows; row++)
-      for (let c = 0; c < cols; c++)
-        windows.push({ x: x + 9 + c * ((w - 18) / cols), y: base - h + 14 + row * 22, lit: r() < litShare });
-    out.push({ x, w, h, roof, windows });
-    x += w + (r() < 0.3 ? 4 : 0);
-  }
-  return out;
-}
-
-const FAR = street(7, 300, 50, 100, 0.25);
-const NEAR = street(42, 300, 38, 80, 0.3);
-
-function roofPath(h: House, base: number) {
-  const top = base - h.h;
-  if (h.roof === 'peak') return `M${h.x} ${top} L${h.x + h.w / 2} ${top - 22} L${h.x + h.w} ${top} Z`;
-  if (h.roof === 'step') return `M${h.x + 6} ${top} h${h.w - 12} v-8 h-${h.w - 12} Z`;
-  return `M${h.x - 3} ${top} h${h.w + 6} v-5 h-${h.w + 6} Z`;
-}
+const W = 1200;
+const H = 400;
 
 export const Scene = memo(function Scene({ height }: { height: number }) {
-  const base = 300;
   return (
-    <Svg width="100%" height={height} viewBox={`0 0 ${W} ${base}`} preserveAspectRatio="xMidYMax slice">
+    <Svg width="100%" height={height} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice"
+      accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Defs>
-        <LinearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#2a5446" />
-          <Stop offset="1" stopColor="#3a6b5a" />
+        {/* deep forest green, lighter toward the top right */}
+        <LinearGradient id="forest" x1="0" y1="1" x2="1" y2="0">
+          <Stop offset="0" stopColor="#123026" />
+          <Stop offset="0.55" stopColor="#1b4337" />
+          <Stop offset="1" stopColor="#28604f" />
         </LinearGradient>
+        {/* a soft glow, like evening light */}
+        <RadialGradient id="glow" cx="0.82" cy="0.12" r="0.65">
+          <Stop offset="0" stopColor="#3f7d68" stopOpacity="0.55" />
+          <Stop offset="1" stopColor="#3f7d68" stopOpacity="0" />
+        </RadialGradient>
+        <RadialGradient id="shade" cx="0.05" cy="1" r="0.7">
+          <Stop offset="0" stopColor="#0b2019" stopOpacity="0.5" />
+          <Stop offset="1" stopColor="#0b2019" stopOpacity="0" />
+        </RadialGradient>
+        {/* very fine woven texture: tiny crossing lines, barely visible */}
+        <Pattern id="weave" patternUnits="userSpaceOnUse" width="14" height="14">
+          <Line x1="0" y1="14" x2="14" y2="0" stroke="#ffffff" strokeWidth="0.6" strokeOpacity="0.045" />
+          <Line x1="0" y1="0" x2="14" y2="14" stroke="#000000" strokeWidth="0.6" strokeOpacity="0.05" />
+        </Pattern>
       </Defs>
-      <Rect x="0" y="0" width={W} height={base} fill="url(#sky)" />
-      <G opacity={0.55}>
-        {FAR.map((h, i) => (
-          <G key={i}>
-            <Rect x={h.x} y={base - h.h - 14} width={h.w} height={h.h + 14} fill="#47796a" />
-            <Path d={roofPath({ ...h, h: h.h + 14 }, base)} fill="#47796a" />
-          </G>
-        ))}
+
+      <Rect x="0" y="0" width={W} height={H} fill="url(#forest)" />
+      <Rect x="0" y="0" width={W} height={H} fill="url(#glow)" />
+      <Rect x="0" y="0" width={W} height={H} fill="url(#shade)" />
+      <Rect x="0" y="0" width={W} height={H} fill="url(#weave)" />
+
+      {/* restrained gold accents: thin rings in the top-right corner */}
+      <G fill="none" stroke="#c4a05a">
+        <Circle cx={W - 40} cy={30} r={150} strokeWidth="1.2" strokeOpacity="0.32" />
+        <Circle cx={W - 40} cy={30} r={210} strokeWidth="0.8" strokeOpacity="0.2" />
+        <Circle cx={W - 40} cy={30} r={280} strokeWidth="0.6" strokeOpacity="0.12" />
       </G>
-      <G>
-        {NEAR.map((h, i) => (
-          <G key={i}>
-            <Rect x={h.x} y={base - h.h} width={h.w} height={h.h} fill="#24493c" />
-            <Path d={roofPath(h, base)} fill="#24493c" />
-            {h.windows.map((w, j) => (
-              <Rect key={j} x={w.x} y={w.y} width={11} height={13} rx={1.5} fill={w.lit ? '#e9d8a8' : '#2c5547'} opacity={w.lit ? 0.85 : 1} />
-            ))}
-          </G>
-        ))}
-      </G>
+      <Circle cx={W - 190} cy={30} r={3} fill="#d9bd7f" fillOpacity="0.7" />
     </Svg>
   );
 });

@@ -2,13 +2,16 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { db, functions } from '@/lib/firebase';
 import { dateLabel, dollars, timeLabel } from '@/lib/format';
 import { openStripeStep, useNow } from '@/lib/payments';
 import { errorText, useSession } from '@/lib/session';
 import { AlertsBox } from '@/ui/alerts';
-import { Button, Card, ErrorText, H2, Loading, P, Pill, Row, Screen } from '@/ui/kit';
+import { BookingCard, OfferCard } from '@/ui/cards';
+import { Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pill, Progress, Row, Screen, Section } from '@/ui/kit';
+import { colors, fonts, radius } from '@/ui/theme';
 
 interface Me { firstName: string; status: string }
 interface Offer { id: string; walkMinutes: number; summary: { date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number } }
@@ -62,42 +65,78 @@ export default function SitterHome() {
     <Screen home title={`Hi ${me.firstName}`} subtitle="Babysitting jobs near you, at the pay you choose.">
       <AlertsBox uid={user.uid} />
       <ErrorText text={error} />
-      {me.status === 'pending' && <Card tone="lamp"><H2>We’re checking your ID</H2><P>Usually within a day. You’ll start getting jobs once you’re approved.</P></Card>}
+      {me.status === 'pending' && (
+        <Card accent="gold"><Row><H2>We’re checking your ID</H2><Pill text="In review" tone="lamp" dot /></Row><P muted>Usually within a day. You’ll start getting jobs once you’re approved.</P></Card>)}
       {me.status === 'blocked' && <Card tone="bad"><H2>Not approved</H2><P>Please contact us.</P></Card>}
-      {me.status === 'paused' && <Card><P>Job alerts are paused. Turn them back on in My settings.</P></Card>}
+      {me.status === 'paused' && (
+        <Card><Row><H2>Job alerts are paused</H2><Pill text="Paused" tone="muted" /></Row><P muted>Turn them back on in My settings.</P></Card>)}
 
-      {jobs.map((j) => (
-        <Card key={j.id} tone="ok">
-          <Row><H2>{dateLabel(j.date)} · {timeLabel(j.startTime)}</H2><Pill text={j.status === 'arrived' ? 'Arrived ✓' : 'Booked'} tone="ok" /></Row>
-          <P>{j.familyName} · {j.address ?? ''}</P>
-          <P muted>{j.hours} hours · {dollars(j.sitterTotalCents)} to your bank</P>
-          {j.status === 'accepted' && <Button kind="dark" title="I arrived" onPress={() => act('checkIn', j.id)} busy={busy === 'checkIn' + j.id} />}
-          {j.doneBySitter ? <P muted>You said you finished. The family was told; they confirm and you get paid.</P>
-            : now >= j.startAt.toMillis() && <Button title="I finished" onPress={() => act('confirmDone', j.id)} busy={busy === 'confirmDone' + j.id} />}
+      <Section title="Available jobs" right={offers.length ? <Pill text={`${offers.length} new`} tone="lamp" dot /> : undefined}>
+        {offers.map((o) => (
+          <OfferCard key={o.id} eyebrow={o.summary.area}
+            when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
+            where={`${o.summary.hours} hours · ${o.summary.kids} ${o.summary.kids === 1 ? 'child' : 'children'}`}
+            pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes}>
+            <View style={{ flex: 2, minWidth: 160 }}><Button title="Take this job" onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
+            <View style={{ flex: 1, minWidth: 90 }}><Button kind="ghost" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>
+          </OfferCard>
+        ))}
+        {!offers.length && (
+          <View style={st.empty}>
+            <Text style={st.emptyTitle}>{me.status === 'approved' ? 'No new jobs right now' : 'Jobs show up here'}</Text>
+            <Text style={st.emptyText}>{me.status === 'approved' ? 'We’ll alert you when a family near you books.' : 'Once you’re approved, families near you appear here.'}</Text>
+          </View>
+        )}
+      </Section>
+
+      {jobs.length > 0 && (
+        <Section title="My jobs">
+          {jobs.map((j) => (
+            <BookingCard key={j.id} date={j.date} when={`${dateLabel(j.date)} · ${timeLabel(j.startTime)}`}
+              details={`${j.familyName} · ${j.hours} hours`}
+              amount={dollars(j.sitterTotalCents)} amountLabel={bankReady ? 'to your bank' : 'waits for your bank'}
+              status={j.status === 'arrived' ? { text: 'Arrived ✓', tone: 'ok' } : { text: 'Booked', tone: 'info' }}>
+              {j.address ? <P><Text style={{ fontWeight: '700' }}>Address: </Text>{j.address}</P> : null}
+              <Progress steps={['Booked', 'Arrived', 'Finished', 'Paid']} current={j.doneBySitter ? 2 : j.status === 'arrived' ? 1 : 0} />
+              {j.status === 'accepted' && <Button kind="dark" title="I arrived" onPress={() => act('checkIn', j.id)} busy={busy === 'checkIn' + j.id} />}
+              {j.doneBySitter ? <P muted>You said you finished. The family was told; they confirm and you get paid.</P>
+                : now >= j.startAt.toMillis() && <Button title="I finished" onPress={() => act('confirmDone', j.id)} busy={busy === 'confirmDone' + j.id} />}
+            </BookingCard>
+          ))}
+        </Section>
+      )}
+
+      <Section title="Payments">
+        <Card accent={bankReady ? 'green' : 'gold'}>
+          <View style={st.bankTop}>
+            <View style={[st.bankIcon, bankReady && { backgroundColor: colors.okSoft }]}><Text style={[st.bankIconText, bankReady && { color: colors.ok }]}>$</Text></View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <H2>Your bank</H2>
+              <Text style={st.bankSub}>Secured by Stripe</Text>
+            </View>
+            {bankReady ? <Pill text="✓ Connected" tone="ok" /> : <Pill text="Not connected" tone="lamp" />}
+          </View>
+          <P muted={Boolean(bankReady)}>{bankReady ? 'Your pay goes to this account after each job.' : 'Connect your bank so you can get paid. It is done on Stripe’s secure page. Pay you earn before that waits for you.'}</P>
+          {!bankReady && <Button title="Connect my bank" onPress={() => run('bank', () => openStripeStep('startPayoutSetup'))} busy={busy === 'bank'} />}
         </Card>
-      ))}
+      </Section>
 
-      {offers.length > 0 && <H2>New jobs near you</H2>}
-      {offers.map((o) => (
-        <Card key={o.id} tone="lamp">
-          <Row><P style={{ fontWeight: '700' }}>{dateLabel(o.summary.date)} {timeLabel(o.summary.startTime)}</P><Pill text={`${o.walkMinutes} min walk`} tone="lamp" /></Row>
-          <P>{o.summary.area} · {o.summary.hours} hours · {o.summary.kids} {o.summary.kids === 1 ? 'child' : 'children'}</P>
-          <P style={{ fontWeight: '700' }}>{dollars(o.summary.sitterPerHourCents)}/hour · {dollars(o.summary.sitterTotalCents)} total</P>
-          <Row>
-            <Button title="Take this job" onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} />
-            <Button kind="ghost" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} />
-          </Row>
-        </Card>
-      ))}
-      {me.status === 'approved' && !jobs.length && !offers.length && <P muted>No new jobs right now. We’ll alert you when a family near you books.</P>}
-
-      <Card tone={bankReady ? undefined : 'lamp'}>
-        <Row><H2>Your bank</H2>{bankReady && <Pill text="✓ Connected" tone="ok" />}</Row>
-        <P>{bankReady ? 'Your pay goes to this account after each job.' : 'Connect your bank so you can get paid. It is done on Stripe’s secure page. Pay you earn before that waits for you.'}</P>
-        {!bankReady && <Button title="Connect my bank" onPress={() => run('bank', () => openStripeStep('startPayoutSetup'))} busy={busy === 'bank'} />}
-      </Card>
-      <Button kind="ghost" title="My settings" onPress={() => router.push('/sitter/profile')} />
-      <Button kind="ghost" title="Sign out" onPress={() => logOut().then(() => router.replace('/'))} />
+      <Section title="Account">
+        <ListGroup>
+          <ListRow title="My settings" subtitle="Pay, walking distance, days and photo ID" onPress={() => router.push('/sitter/profile')} />
+          <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
+        </ListGroup>
+      </Section>
     </Screen>
   );
 }
+
+const st = StyleSheet.create({
+  empty: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.lineStrong, borderRadius: radius.lg, padding: 22, alignItems: 'center', gap: 4 },
+  emptyTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.text },
+  emptyText: { fontFamily: fonts.body, fontSize: 14, color: colors.muted, textAlign: 'center' },
+  bankTop: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
+  bankIcon: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.honeySoft, alignItems: 'center', justifyContent: 'center' },
+  bankIconText: { fontFamily: fonts.display, fontSize: 24, color: colors.honeyDeep },
+  bankSub: { fontFamily: fonts.semi, fontSize: 13, color: colors.muted },
+});

@@ -297,7 +297,7 @@ async function dispatch(jobId: string, job: JobDoc): Promise<number> {
       uid: s.parentId, read: false, createdAt: FieldValue.serverTimestamp(), jobId,
       link: s.selfManaged ? "/sitter" : "/parent",
       title: s.selfManaged ? `New job ${m.walkMinutes} min from you` : `New job for ${s.firstName}, ${m.walkMinutes} min walk`,
-      body: `${summary.dateLabel} at ${summary.startLabel}, ${gw.hoursLabel(job.hours)}, ${job.neighborhood}. ${dollarsOf(job.sitterPerHourCents)}/hour, ${dollarsOf(job.sitterTotalCents)} total.`,
+      body: `${cap(summary.dateLabel)} at ${summary.startLabel}, ${gw.hoursLabel(job.hours)}, ${job.neighborhood}. ${dollarsOf(job.sitterPerHourCents)}/hour, ${dollarsOf(job.sitterTotalCents)} total.`,
     });
     if (s.channel !== "app" && s.phone) {
       const outRef = db.collection("outbox").doc();

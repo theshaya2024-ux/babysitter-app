@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { db } from '@/lib/firebase';
-import { Button, Card, H2, P } from './kit';
+import { Button, Card, H2, P, Pill, Row } from './kit';
+import { colors } from './theme';
 
 interface Alert { id: string; title: string; body: string; link?: string }
 
@@ -19,13 +20,13 @@ export function AlertsBox({ uid }: { uid: string }) {
   if (!alerts.length) return null;
   const seen = (id: string) => updateDoc(doc(db, 'notifications', id), { read: true }).catch(() => undefined);
   return (
-    <Card tone="lamp">
-      <H2>{alerts.length === 1 ? 'New alert' : `${alerts.length} new alerts`}</H2>
-      {alerts.map((a) => (
-        <View key={a.id} style={{ gap: 2 }}>
+    <Card accent="gold">
+      <Row><H2>{alerts.length === 1 ? 'New alert' : `${alerts.length} new alerts`}</H2><Pill text="New" tone="lamp" dot /></Row>
+      {alerts.map((a, i) => (
+        <View key={a.id} style={[{ gap: 2, paddingVertical: 4 }, i > 0 && { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10 }]}>
           <Pressable accessibilityRole="button" onPress={() => { void seen(a.id); if (a.link) router.push(a.link as never); }}>
             <P style={{ fontWeight: '700' }}>{a.title}</P>
-            <P>{a.body}</P>
+            <P muted>{a.body}</P>
           </Pressable>
         </View>
       ))}
