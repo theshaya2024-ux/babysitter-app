@@ -94,5 +94,5 @@ jobs:
             $F functions:secrets:set "$NAME" --data-file "$RUNNER_TEMP/v" --project "$PROJECT" --non-interactive --force
             rm -f "$RUNNER_TEMP/v"
           done
-          npx --yes firebase-tools@14.27.0 deploy --only "$DEPLOY_ONLY" --project "$PROJECT" --non-interactive
+          npx --yes firebase-tools@14.27.0 deploy --only "$DEPLOY_ONLY" --project "$PROJECT" --non-interactive --force
           rm -f "$RUNNER_TEMP/sa.json"
