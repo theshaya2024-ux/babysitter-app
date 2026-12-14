@@ -1,0 +1,40 @@
+# Live check-up robot: tries "father adds a daughter" and "babysitter uploads ID" on the real
+# website with pretend accounts, prints what went wrong, then deletes the pretend accounts.
+# Run by hand: Actions → Live check-up → Run workflow.
+name: Live check-up
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  robot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the robot
+        run: |
+          mkdir -p /tmp/robot /tmp/shots && cp scripts/live-check.mjs /tmp/robot/
+          cd /tmp/robot && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.49.1 firebase-admin@13.0.2 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+      - name: Run the robot on the live site
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          cd /tmp/robot && node live-check.mjs
+          rm -f "$RUNNER_TEMP/sa.json"
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-check-screens
+          path: /tmp/shots/
+          retention-days: 3
