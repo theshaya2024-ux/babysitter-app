@@ -25,9 +25,9 @@ env:
   EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "700892076970"
   EXPO_PUBLIC_FIREBASE_APP_ID: "1:700892076970:web:2caf67fee40e4921f4e9d3"
   PROJECT: babysitter-com
-  # Free (Spark) plan: the websites. Database rules and indexes go online in the step after.
-  # On the Blaze plan add ",storage,functions".
-  DEPLOY_ONLY: hosting
+  # Blaze plan: websites, file-storage rules and the server functions.
+  # (Database rules and indexes go online in the step before.)
+  DEPLOY_ONLY: hosting,storage,functions
 
 jobs:
   deploy:
@@ -80,5 +80,19 @@ jobs:
           # The admin website lives on its own site; create it the first time (ignore "already exists").
           npx --yes firebase-tools@14.27.0 hosting:sites:create babysitter-com-admin --project "$PROJECT" --non-interactive || true
           node scripts/deploy-firestore.mjs
+          # Server keys: create any that are missing. Random ones are made here and never shown.
+          # Stripe and Maps start as "not_set"/"none" (payments stay off; test mode needs no card).
+          # Replace them later with: firebase functions:secrets:set STRIPE_SECRET_KEY
+          F="npx --yes firebase-tools@14.27.0"
+          for NAME in GATEWAY_SIGNING_SECRET GATEWAY_INBOUND_KEY GOOGLE_MAPS_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
+            if $F functions:secrets:access "$NAME" --project "$PROJECT" >/dev/null 2>&1; then echo "$NAME is set"; continue; fi
+            case "$NAME" in
+              GATEWAY_*) openssl rand -hex 32 | tr -d '\n' > "$RUNNER_TEMP/v" ;;
+              GOOGLE_MAPS_API_KEY) printf none > "$RUNNER_TEMP/v" ;;
+              *) printf not_set > "$RUNNER_TEMP/v" ;;
+            esac
+            $F functions:secrets:set "$NAME" --data-file "$RUNNER_TEMP/v" --project "$PROJECT" --non-interactive --force
+            rm -f "$RUNNER_TEMP/v"
+          done
           npx --yes firebase-tools@14.27.0 deploy --only "$DEPLOY_ONLY" --project "$PROJECT" --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"

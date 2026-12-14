@@ -32,8 +32,11 @@ export interface Payments {
   event(rawBody: Buffer, signature: string, webhookSecret: string): Stripe.Event;
 }
 
-export function makePayments(secretKey: string): Payments {
-  return !secretKey || secretKey === "fake" ? new FakePayments() : new StripePayments(secretKey);
+export function makePayments(secretKey: string, onEmulator = process.env.FUNCTIONS_EMULATOR === "true"): Payments {
+  const pretend = !secretKey || secretKey === "fake";
+  // Pretend payments only ever run on the test computer. Live, a missing key means payments fail safely.
+  if (pretend && !onEmulator) return new StripePayments("not_set");
+  return pretend ? new FakePayments() : new StripePayments(secretKey);
 }
 
 class StripePayments implements Payments {
