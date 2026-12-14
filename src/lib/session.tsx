@@ -58,6 +58,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 export const useSession = () => useContext(Ctx);
 
 /** Friendly text for Firebase and server errors. */
+/** During development, print the real Firebase error so problems are easy to see. Never shown in the live app. */
+export function logError(where: string, e: unknown) {
+  if (__DEV__) console.warn(`[${where}]`, (e as { code?: string })?.code ?? '', (e as { message?: string })?.message ?? e);
+}
+
 export function errorText(e: unknown): string {
   const code = (e as { code?: string })?.code ?? '';
   const message = (e as { message?: string })?.message ?? '';
@@ -73,8 +78,13 @@ export function errorText(e: unknown): string {
     'auth/invalid-email': 'That email address doesn’t look right.',
     'auth/network-request-failed': 'No internet connection. Try again.',
     'permission-denied': 'You don’t have permission to do that.',
+    'auth/missing-email': 'Type your email first.',
+    'auth/user-disabled': 'This account was turned off. Please contact us.',
+    'auth/operation-not-allowed': 'Email sign-in is turned off for this app. Please contact us.',
+    'auth/quota-exceeded': 'We can’t send more emails right now. Please try again later.',
   };
   if (map[code]) return map[code];
   if (code.startsWith('functions/') && message) return message; // the server already wrote a friendly message
-  return 'Something went wrong. Try again.';
+  // In development, show the real error code so it can be fixed.
+  return __DEV__ && code ? `Something went wrong (${code}). Try again.` : 'Something went wrong. Try again.';
 }
