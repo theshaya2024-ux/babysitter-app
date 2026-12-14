@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { db } from '@/lib/firebase';
-import { WEEKDAYS } from '@/lib/format';
+import { LANGUAGE_OPTIONS, WEEKDAYS } from '@/lib/format';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Screen, Stepper } from '@/ui/kit';
 import { colors, fonts } from '@/ui/theme';
@@ -24,6 +24,7 @@ export default function Daughter() {
   const [maxWalk, setMaxWalk] = useState(10);
   const [minRate, setMinRate] = useState(12);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
+  const [languages, setLanguages] = useState<string[]>([]);
   const [consent, setConsent] = useState(Boolean(id));
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -35,7 +36,7 @@ export default function Daughter() {
       const d = s.data();
       if (d) {
         setStatus(d.status); setFirstName(d.firstName); setAge(d.age); setPhone(d.phone); setChannel(d.channel);
-        setMaxWalk(d.maxWalkMinutes); setMinRate(Math.round(d.minRateCents / 100)); setDays(d.days ?? []);
+        setMaxWalk(d.maxWalkMinutes); setMinRate(Math.round(d.minRateCents / 100)); setDays(d.days ?? []); setLanguages(d.languages ?? []);
       }
       setLoaded(true);
     }).catch((e) => { setError(errorText(e)); setLoaded(true); });
@@ -49,10 +50,11 @@ export default function Daughter() {
     if (channel !== 'app' && phone.replace(/\D/g, '').length < 10) { setError('Type the phone number where she gets texts or calls.'); return; }
     if (!consent) { setError('Please confirm you are her parent and agree.'); return; }
     if (!days.length) { setError('Pick at least one day.'); return; }
+    if (!languages.length) { setError('Pick the languages she speaks (English, Yiddish or both).'); return; }
     setBusy(true); setError(null);
     const data = {
       firstName: firstName.trim(), age, phone: phone.trim(), channel, maxWalkMinutes: maxWalk,
-      minRateCents: minRate * 100, days, updatedAt: serverTimestamp(),
+      minRateCents: minRate * 100, days, languages, updatedAt: serverTimestamp(),
     };
     try {
       if (id) await updateDoc(doc(db, 'sitters', id), { ...data, status });
@@ -79,6 +81,7 @@ export default function Daughter() {
       <Choice<number> label="How far can she walk?" value={maxWalk} onChange={setMaxWalk} options={[5, 10, 15, 20, 30].map((m) => ({ value: m, label: `${m} min` }))} />
       <Stepper label="Lowest pay she’ll take" value={minRate} onChange={setMinRate} min={0} max={50} format={(v) => `$${v}/h`} />
       <MultiChoice label="Days she can babysit" options={WEEKDAYS} value={days} onChange={setDays} />
+      <MultiChoice label="Languages she speaks" options={LANGUAGE_OPTIONS} value={languages} onChange={setLanguages} />
 
       {id && (status === 'approved' || status === 'paused') && (
         <Choice label="Job alerts" value={status} onChange={setStatus} options={[{ value: 'approved', label: 'On' }, { value: 'paused', label: 'Paused' }]} />

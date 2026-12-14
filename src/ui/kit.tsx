@@ -222,8 +222,8 @@ export function Select({ label, value, onChange, groups, placeholder = 'Chooseâ€
   );
 }
 
-export function MultiChoice({ label, options, value, onChange }: {
-  label: string; options: { value: number; label: string }[]; value: number[]; onChange: (v: number[]) => void;
+export function MultiChoice<T extends string | number>({ label, options, value, onChange }: {
+  label: string; options: { value: T; label: string }[]; value: T[]; onChange: (v: T[]) => void;
 }) {
   return (
     <View style={s.field}>
@@ -232,8 +232,8 @@ export function MultiChoice({ label, options, value, onChange }: {
         {options.map((o) => {
           const on = value.includes(o.value);
           return (
-            <Pressable key={o.value} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
-              onPress={() => onChange(on ? value.filter((v) => v !== o.value) : [...value, o.value].sort())}
+            <Pressable key={String(o.value)} accessibilityRole="checkbox" accessibilityLabel={o.label} accessibilityState={{ checked: on }}
+              onPress={() => onChange(options.filter((x) => (x.value === o.value ? !on : value.includes(x.value))).map((x) => x.value))}
               style={({ pressed }) => [s.chip, on && s.chipOn, pressed && !on && s.chipPressed]}>
               <Text style={[s.chipText, on && s.chipTextOn]}>{o.label}</Text>
             </Pressable>

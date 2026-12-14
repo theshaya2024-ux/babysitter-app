@@ -48,6 +48,10 @@ export function startTimes(): { value: string; label: string }[] {
   return out;
 }
 
+/** Languages a babysitter can choose (the database only accepts these). */
+export const LANGUAGES = ['English', 'Yiddish'] as const;
+export const LANGUAGE_OPTIONS = LANGUAGES.map((l) => ({ value: l as string, label: l }));
+
 export const WEEKDAYS = DAYS.map((label, value) => ({ value, label }));
 
 export const JOB_STATUS: Record<string, { text: string; tone: 'ok' | 'lamp' | 'bad' | 'muted' }> = {

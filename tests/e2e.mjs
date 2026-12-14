@@ -93,6 +93,8 @@ const s1 = await addDoc(collection(dad.db, 'sitters'), { parentId: dad.uid, firs
 const s2 = await addDoc(collection(dad.db, 'sitters'), { parentId: dad.uid, firstName: 'Esty', age: 14, phone: '718-555-0143', channel: 'call', maxWalkMinutes: 10, minRateCents: 2500, days: [0,1,2,3,4,5,6], status: 'pending', parentalConsent: true });
 await denied(addDoc(collection(dad.db, 'sitters'), { parentId: dad.uid, firstName: 'Too Young', age: 13, phone: '7185550144', channel: 'text', maxWalkMinutes: 10, minRateCents: 1000, days: [1], status: 'pending', parentalConsent: true }), 'girls under 14 cannot sign up');
 await denied(updateDoc(doc(dad.db, 'sitters', s1.id), { status: 'approved' }), 'father cannot approve his own daughter');
+await updateDoc(doc(dad.db, 'sitters', s1.id), { languages: ['English', 'Yiddish'] }); ok(true, 'father can set her languages (English, Yiddish)');
+await denied(updateDoc(doc(dad.db, 'sitters', s1.id), { languages: ['Klingon'] }), 'only English and Yiddish are allowed as languages');
 await denied(getDoc(doc(dad.db, 'families', fam.uid)), 'father cannot read family details');
 const other = await client('other@test.com');
 await denied(getDoc(doc(other.db, 'sitters', s1.id)), 'a stranger cannot see the girl');

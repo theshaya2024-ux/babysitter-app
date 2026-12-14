@@ -13,7 +13,7 @@ import { Btn, Empty, ErrorText, Field, Page, Panel, Pill, Row, Txt } from '@/ui/
 import { c } from '@/ui/theme';
 
 interface Family { id: string; husbandName: string; wifeName: string; familyName?: string; phone: string; email?: string; address: string; neighborhood: string }
-interface Girl { id: string; firstName: string; age: number; phone: string; channel: string; neighborhood?: string; maxWalkMinutes: number; minRateCents: number; selfManaged?: boolean; parentId: string }
+interface Girl { id: string; firstName: string; age: number; phone: string; channel: string; neighborhood?: string; maxWalkMinutes: number; minRateCents: number; selfManaged?: boolean; parentId: string; languages?: string[] }
 
 export default function Review() {
   const [families, setFamilies] = useState<Family[]>([]);
@@ -103,7 +103,7 @@ function GirlCheck({ g, onError }: { g: Girl; onError: (s: string) => void }) {
             : <View style={{ aspectRatio: 1.6, borderRadius: 10, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Txt muted>{idUrl === '' ? 'No ID photo. Don’t approve.' : 'Loading…'}</Txt></View>}
         </View>
       )}
-      <Txt muted>{g.neighborhood ?? ''} · {g.phone || 'no phone'} · walks up to {g.maxWalkMinutes} min · from ${Math.round(g.minRateCents / 100)}/hour</Txt>
+      <Txt muted>{g.neighborhood ?? ''} · {g.phone || 'no phone'} · walks up to {g.maxWalkMinutes} min · from ${Math.round(g.minRateCents / 100)}/hour{g.languages?.length ? ` · speaks ${g.languages.join(', ')}` : ''}</Txt>
       <Row style={{ justifyContent: 'flex-start' }}>
         <Btn kind="ok" small title="Approve" onPress={() => review(true)} busy={busy === 'yes'} />
         <Btn kind="ghost" small title="Don’t approve" onPress={() => review(false)} busy={busy === 'no'} />

@@ -20,7 +20,7 @@ const CHANNEL: Record<string, string> = { text: 'texts', call: 'phone calls', ap
 
 function line(kind: Kind, r: Doc): string {
   if (kind === 'families') return `${r.neighborhood} · ${r.address} · ${r.phone} · ${Number(r.freeBookingsUsed ?? 0)} of 2 free bookings used`;
-  if (kind === 'sitters') return `${r.neighborhood ?? ''} · ${r.phone || 'no phone'} · ${CHANNEL[String(r.channel)] ?? ''} · walks ${r.maxWalkMinutes} min · from $${Math.round(Number(r.minRateCents) / 100)}/h`;
+  if (kind === 'sitters') return `${r.neighborhood ?? ''} · ${r.phone || 'no phone'} · ${CHANNEL[String(r.channel)] ?? ''} · walks ${r.maxWalkMinutes} min · from $${Math.round(Number(r.minRateCents) / 100)}/h${Array.isArray(r.languages) && r.languages.length ? ` · speaks ${r.languages.join(', ')}` : ''}`;
   return `${r.neighborhood} · ${r.address} · ${r.phone}${r.email ? ` · ${r.email}` : ''}`;
 }
 function name(kind: Kind, r: Doc): string {

@@ -73,7 +73,8 @@ service cloud.firestore {
           && str(d.phone, 30) && d.channel in ['text', 'call', 'app']
           && d.maxWalkMinutes in [5, 10, 15, 20, 30]
           && d.minRateCents is int && d.minRateCents >= 0 && d.minRateCents <= 5000
-          && d.days is list && d.days.size() <= 7 && str(d.get('notes', ''), 500);
+          && d.days is list && d.days.size() <= 7 && str(d.get('notes', ''), 500)
+          && d.get('languages', []) is list && d.get('languages', []).size() <= 2 && d.get('languages', []).hasOnly(['English', 'Yiddish']);
       }
       // Before a babysitter 18+ has a card, she may look it up under her own id (it just comes back empty).
       allow read: if (signedIn() && (resource == null ? id == request.auth.uid : resource.data.parentId == request.auth.uid)) || isAdmin();
@@ -88,12 +89,12 @@ service cloud.firestore {
         // a babysitter 18+ has exactly one card, saved under her own user id
         && (request.resource.data.get('selfManaged', false) == false || id == request.auth.uid)
         && newKeysOnly(['parentId', 'firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status',
-                        'parentalConsent', 'selfManaged', 'idUploaded', 'notes', 'createdAt', 'updatedAt'])
+                        'parentalConsent', 'selfManaged', 'idUploaded', 'notes', 'languages', 'createdAt', 'updatedAt'])
         && validSitter(request.resource.data) && request.resource.data.status == 'pending'
         && request.resource.data.parentalConsent == true;
       // The father can edit her settings and pause/unpause her, but not approve her.
       allow update: if signedIn() && resource.data.parentId == request.auth.uid && validSitter(request.resource.data)
-        && onlyChanges(['firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status', 'notes', 'updatedAt'])
+        && onlyChanges(['firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status', 'notes', 'languages', 'updatedAt'])
         && (resource.data.get('selfManaged', false) == false || request.resource.data.age >= 18)
         && (request.resource.data.status == resource.data.status
             || (resource.data.status in ['approved', 'paused'] && request.resource.data.status in ['approved', 'paused']));
