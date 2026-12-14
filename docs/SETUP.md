@@ -24,7 +24,7 @@ The project `babysitter-com` is already filled in (`.firebaserc`, and the connec
 3. GitHub → **Actions → Deploy websites → Run workflow**. After every change pushed to `main` it runs by itself.
 
 Free (Spark) plan: this puts both websites and the database rules online. When you move to Blaze,
-change `DEPLOY_ONLY` in the workflow to `hosting,firestore:rules,firestore:indexes,storage,functions` and add the secrets below.
+change `DEPLOY_ONLY` in the workflow to `hosting,storage,functions` and add the secrets below.
 
 ## 2. Install and deploy (on a computer with Node 22)
 
