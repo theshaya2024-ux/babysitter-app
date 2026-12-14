@@ -42,6 +42,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             admin/package-lock.json
+            functions/package-lock.json
 
       - name: Check the key is there
         env:
@@ -55,6 +56,7 @@ jobs:
         run: |
           npm ci
           npm --prefix admin ci
+          npm --prefix functions ci
 
       - name: Check the code (types and lint)
         run: |
