@@ -1,0 +1,32 @@
+# Check-up: shows recent server errors and the permissions of the server's helper account.
+# Run by hand: Actions → Server check-up → Run workflow. Changes nothing.
+name: Server check-up
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checkup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Look
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" --quiet
+          rm -f "$RUNNER_TEMP/sa.json"
+          P=babysitter-com
+          echo "== Roles of the server's helper account =="
+          gcloud projects get-iam-policy $P --flatten="bindings[].members" \
+            --filter="bindings.members:700892076970-compute@developer.gserviceaccount.com" \
+            --format="value(bindings.role)" || true
+          echo "== Server errors and warnings, last 24 hours =="
+          gcloud logging read 'resource.type="cloud_run_revision" AND severity>=WARNING' \
+            --project $P --freshness=1d --limit=40 \
+            --format='value(timestamp,resource.labels.service_name,textPayload,jsonPayload.message)' \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/<email>/g' | cut -c1-400 || true
