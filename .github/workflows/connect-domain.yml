@@ -55,3 +55,7 @@ jobs:
             echo "$R" | jq -r '.issues[]?.message // empty' | sed 's/^/note: /'
           done
           echo "####################################################"
+          echo "== who runs the domain (name servers) and what it points to now"
+          for d in babysitkinder.com www.babysitkinder.com admin.babysitkinder.com; do
+            echo "$d NS: $(dig +short NS babysitkinder.com | tr '\n' ' ')  A: $(dig +short A $d | tr '\n' ' ')  CNAME: $(dig +short CNAME $d)  TXT: $(dig +short TXT $d | tr '\n' ' ')"
+          done
