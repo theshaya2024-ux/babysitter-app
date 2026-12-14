@@ -32,7 +32,7 @@ export function Screen({ children, title, subtitle, home, tall, scroll = true }:
             ) : (
               <View style={s.brandRow}>
                 <View style={s.brandMark}><Text style={s.brandMarkText}>B</Text></View>
-                <Text style={s.brand}>Babysitter.com</Text>
+                <Text style={s.brand}>Babysitkinder.com</Text>
               </View>
             )}
           </View>

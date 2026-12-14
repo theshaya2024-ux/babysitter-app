@@ -104,7 +104,7 @@ export default function FamilyProfile() {
       <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
 
       <H2>IDs for the girls’ safety</H2>
-      <P muted>A photo of a driver’s license or passport for each of you. Only the Babysitter.com admin sees them. Babysitters only see a “Verified” badge.</P>
+      <P muted>A photo of a driver’s license or passport for each of you. Only the Babysitkinder.com admin sees them. Babysitters only see a “Verified” badge.</P>
       {(['husband', 'wife'] as Who[]).map((who) => (
         <Card key={who} tone={ids[who] ? 'ok' : undefined}>
           <Row>

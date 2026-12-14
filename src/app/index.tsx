@@ -31,7 +31,7 @@ export default function Welcome() {
   const sitterApp = Constants.expoConfig?.extra?.variant === 'sitter';
 
   return sitterApp ? (
-    // The separate "Babysitter.com Sitters" store app opens on this page instead.
+    // The separate "Babysitkinder.com Sitters" store app opens on this page instead.
     <Landing title="Babysit near home" subtitle="Jobs within walking distance, paid to your own bank.">
       <BigChoice kind="gold" eyebrow="18 or older" title="Become a Babysitter" text="Send your photo ID once. Choose your pay and how far you walk."
         onPress={() => goSignUp('sitter')} />
@@ -64,9 +64,9 @@ function Landing({ title, subtitle, under18, children }: { title: string; subtit
           <View style={StyleSheet.absoluteFill}><Scene height={bandH} /></View>
           <View style={[s.band, { paddingTop: insets.top + 16 }]}>
             <View style={s.nav}>
-              <View style={s.brandRow} accessibilityRole="header" accessibilityLabel="Babysitter.com">
+              <View style={s.brandRow} accessibilityRole="header" accessibilityLabel="Babysitkinder.com">
                 <View style={s.brandMark}><Text style={s.brandMarkText}>B</Text></View>
-                <Text style={s.brand}>Babysitter<Text style={s.brandDot}>.com</Text></Text>
+                <Text style={s.brand}>Babysitkinder<Text style={s.brandDot}>.com</Text></Text>
               </View>
               <Pressable accessibilityRole="link" onPress={() => router.push('/sign-in')} hitSlop={8}
                 style={({ pressed }) => [s.navLink, pressed && { opacity: 0.7 }]}>
@@ -99,7 +99,7 @@ function Landing({ title, subtitle, under18, children }: { title: string; subtit
             </Card>
           </View>
 
-          <Text style={s.footer}>© {new Date().getFullYear()} Babysitter.com · Terms · Privacy</Text>
+          <Text style={s.footer}>© {new Date().getFullYear()} Babysitkinder.com · Terms · Privacy</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

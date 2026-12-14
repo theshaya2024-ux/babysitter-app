@@ -91,7 +91,7 @@ export default function Daughter() {
           <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: consent ? colors.ok : colors.line, backgroundColor: consent ? colors.ok : colors.panel, alignItems: 'center', justifyContent: 'center' }}>
             {consent ? <Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text> : null}
           </View>
-          <Text style={{ flex: 1, color: colors.text, lineHeight: 22, fontFamily: fonts.semi, fontSize: 15 }}>I am her parent. I agree that she may babysit through Babysitter.com, that I get her job updates, and that her pay goes to my bank account.</Text>
+          <Text style={{ flex: 1, color: colors.text, lineHeight: 22, fontFamily: fonts.semi, fontSize: 15 }}>I am her parent. I agree that she may babysit through Babysitkinder.com, that I get her job updates, and that her pay goes to my bank account.</Text>
         </Pressable>
       )}
 

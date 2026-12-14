@@ -12,7 +12,7 @@ import { P, Screen } from '@/ui/kit';
 import { colors } from '@/ui/theme';
 
 const TITLES: Record<string, string> = {
-  index: 'Babysitter.com', 'sign-in': 'Sign in', 'sign-up': 'Sign up', 'family/index': 'My family', 'family/profile': 'Family details',
+  index: 'Babysitkinder.com', 'sign-in': 'Sign in', 'sign-up': 'Sign up', 'family/index': 'My family', 'family/profile': 'Family details',
   'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings',
 };
 
@@ -37,7 +37,7 @@ export default function RootLayout() {
   if (!firebaseConfigured) {
     return (
       <SafeAreaProvider>
-        <Screen title="Babysitter.com" home>
+        <Screen title="Babysitkinder.com" home>
           <P>The app is not connected to its database yet.</P>
           <P muted>Copy .env.example to .env and fill in the Firebase values (see docs/SETUP.md), then start the app again.</P>
         </Screen>

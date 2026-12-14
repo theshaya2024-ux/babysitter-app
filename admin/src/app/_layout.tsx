@@ -28,7 +28,7 @@ export default function Root() {
     <SafeAreaProvider>
       <StatusBar style="light" />
       {firebaseConfigured ? <SessionProvider><Gate /></SessionProvider> : (
-        <Center><Txt bold size={20}>Babysitter Admin</Txt><Txt muted>Fill in the .env file (see docs/SETUP.md) to connect the database.</Txt></Center>
+        <Center><Txt bold size={20}>Babysitkinder Admin</Txt><Txt muted>Fill in the .env file (see docs/SETUP.md) to connect the database.</Txt></Center>
       )}
     </SafeAreaProvider>
   );
@@ -64,7 +64,7 @@ function SignIn() {
   return (
     <Center>
       <View style={s.logo}><Text style={s.logoText}>B</Text></View>
-      <Txt bold size={24}>Babysitter Admin</Txt>
+      <Txt bold size={24}>Babysitkinder Admin</Txt>
       <Txt muted>Only for the owner and staff.</Txt>
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
       <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry onSubmitEditing={go} />
@@ -105,7 +105,7 @@ function Shell() {
   if (wide) return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: c.bg }}>
       <SafeAreaView edges={['top', 'left', 'bottom']} style={s.sidebar}>
-        <View style={s.brandRow}><View style={s.logoSmall}><Text style={s.logoSmallText}>B</Text></View><Text style={s.brand}>Babysitter Admin</Text></View>
+        <View style={s.brandRow}><View style={s.logoSmall}><Text style={s.logoSmallText}>B</Text></View><Text style={s.brand}>Babysitkinder Admin</Text></View>
         <View style={{ gap: 4, flex: 1 }}>{items}</View>
         <Text style={s.who} numberOfLines={1}>{user?.email}</Text>
         <Pressable onPress={logOut} style={s.side}><Text style={s.sideText}>Sign out</Text></Pressable>

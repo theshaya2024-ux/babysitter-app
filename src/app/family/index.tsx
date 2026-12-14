@@ -98,7 +98,7 @@ export default function FamilyHome() {
         {ready ? (
           <Card>
             <Check text="Both IDs sent (husband and wife)" />
-            <Check text="Approved by Babysitter.com" />
+            <Check text="Approved by Babysitkinder.com" />
             <Check text={`Card: ${cap(family.card!.brand)} ···· ${family.card!.last4}`} />
             <P muted>When you book, the amount is held on this card. It is only charged after the babysitter says she finished and you confirm.</P>
             <ErrorText text={cardError} />
@@ -109,7 +109,7 @@ export default function FamilyHome() {
             <H2>Before your first booking</H2>
             <P muted>For the girls’ safety, every family is checked once.</P>
             <Step n={1} done={idsDone} title="Both IDs: husband and wife"
-              text={family.status === 'rejected' ? (family.reviewNote || 'We couldn’t approve the IDs. Please check the photos.') : idsDone ? 'Sent.' : 'A photo of each ID. Only Babysitter.com staff see them.'}
+              text={family.status === 'rejected' ? (family.reviewNote || 'We couldn’t approve the IDs. Please check the photos.') : idsDone ? 'Sent.' : 'A photo of each ID. Only Babysitkinder.com staff see them.'}
               action={!idsDone || family.status === 'rejected' ? { title: 'Add IDs', onPress: () => router.push('/family/profile') } : undefined} />
             <Step n={2} done={family.status === 'verified'} title="We approve you"
               text={family.status === 'verified' ? 'Approved.' : family.status === 'pending' ? 'We’re checking your IDs. Usually within a few hours; we’ll text you.' : 'After you send your IDs.'} />

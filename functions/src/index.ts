@@ -1,5 +1,5 @@
 /**
- * Babysitter.com server (Firebase Cloud Functions).
+ * Babysitkinder.com server (Firebase Cloud Functions).
  *
  * Everything that involves money, matching or trust runs here, never in the app:
  *   - createJob      family books; prices are recomputed here
@@ -41,7 +41,7 @@ const STRIPE_KEY = defineSecret("STRIPE_SECRET_KEY"); // "fake" on the emulator
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
 // Optional settings in functions/.env (with sensible defaults, so nothing asks at deploy time).
 const EXPO_PUSH_URL = { value: () => process.env.EXPO_PUSH_URL || "https://exp.host/--/api/v2/push/send" }; // Expo's phone-alert service
-const APP_URL = { value: () => process.env.APP_URL || "https://babysitter.com" }; // the public website (Stripe sends people back here)
+const APP_URL = { value: () => process.env.APP_URL || "https://babysitkinder.com" }; // the public website (Stripe sends people back here)
 const PAY = { secrets: [STRIPE_KEY] };
 let payments: Payments | null = null;
 const pay = () => (payments ??= makePayments(STRIPE_KEY.value()));
@@ -503,7 +503,7 @@ async function sendPayout(jobId: string): Promise<void> {
     if (parent?.phone && !job.payout.told) {
       await jobRef.update({ "payout.told": true });
       await queue(null, { type: "parent_update", to: { phone: parent.phone, channel: "text" }, replyOptions: [], jobCode: job.code,
-        message: `${gw.BRAND}: ${job.sitterName} earned ${dollarsOf(job.sitterTotalCents)}. Connect your bank at babysitter.com to receive it.` });
+        message: `${gw.BRAND}: ${job.sitterName} earned ${dollarsOf(job.sitterTotalCents)}. Connect your bank at babysitkinder.com to receive it.` });
     }
     return;
   }
@@ -719,12 +719,12 @@ export const gatewayInbound = onRequest({ secrets: [GATEWAY_INBOUND_KEY, STRIPE_
 
   try {
     const sitterSnap = await db.collection("sitters").where("phone", "==", phone).limit(1).get();
-    if (sitterSnap.empty) return void reply(`${gw.BRAND}: We don't know this number. Ask your father to sign you up at babysitter.com.`);
+    if (sitterSnap.empty) return void reply(`${gw.BRAND}: We don't know this number. Ask your father to sign you up at babysitkinder.com.`);
     const sitter = { id: sitterSnap.docs[0].id, ...sitterSnap.docs[0].data() } as { id: string; firstName: string; status: string };
 
     if (action === "stop") {
       if (sitter.status === "approved") await db.doc(`sitters/${sitter.id}`).update({ status: "paused", pausedBy: "stop_reply" });
-      return void reply(`${gw.BRAND}: You won't get more job messages. Your father can turn them back on at babysitter.com.`);
+      return void reply(`${gw.BRAND}: You won't get more job messages. Your father can turn them back on at babysitkinder.com.`);
     }
     if (action === "arrived") {
       const jobs = await db.collection("jobs").where("sitterId", "==", sitter.id).where("status", "in", ["accepted", "arrived"]).get();

@@ -1,4 +1,4 @@
-# Babysitter.com
+# Babysitkinder.com
 
 Families book a trusted babysitter for the night. Girls get the job by **text, phone call or the app**,
 walking distance from home, and the pay goes to their father's bank account.

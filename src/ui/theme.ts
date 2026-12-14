@@ -1,5 +1,5 @@
 /**
- * Babysitter.com design system: premium, calm and trustworthy.
+ * Babysitkinder.com design system: premium, calm and trustworthy.
  * Evergreen for the main actions, warm cream background, white cards,
  * subtle gold accents. Elegant serif headings, clean Inter text.
  */

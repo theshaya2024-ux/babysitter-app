@@ -185,7 +185,7 @@ export default function SitterProfile() {
 
       <Card tone={idSent ? 'ok' : 'lamp'}>
         <Row><P style={{ fontWeight: '700' }}>Photo ID</P>{idSent && <Pill text="✓ Sent" tone="ok" />}</Row>
-        <P muted>Driver’s license, passport or state ID, showing your name and birth date. Only Babysitter.com staff can see it, never families.</P>
+        <P muted>Driver’s license, passport or state ID, showing your name and birth date. Only Babysitkinder.com staff can see it, never families.</P>
         <Button kind={idSent ? 'ghost' : 'dark'} title={idSent ? 'Replace photo' : 'Add photo of my ID'} onPress={pickId} busy={uploading} />
       </Card>
 

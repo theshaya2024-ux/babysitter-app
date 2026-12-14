@@ -35,7 +35,7 @@ export interface Outbound {
 
 export type ReplyAction = "accept" | "decline" | "arrived" | "done" | "stop" | "unknown";
 
-export const BRAND = "Babysitter.com";
+export const BRAND = "Babysitkinder.com";
 
 export interface JobSummary {
   code: string;
