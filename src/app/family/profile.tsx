@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 
 import { db, storage } from '@/lib/firebase';
 import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
+import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, ErrorText, Field, H2, Loading, P, Pill, Row, Screen, Select } from '@/ui/kit';
 
@@ -14,6 +15,7 @@ type Who = 'husband' | 'wife';
 /** Family sign-up: names, address, and both IDs. Only the admin can see the ID photos. */
 export default function FamilyProfile() {
   const { user } = useSession();
+  const test = useTestMode();
   const [loaded, setLoaded] = useState(false);
   const [exists, setExists] = useState(false);
   const [status, setStatus] = useState<string>('incomplete');
@@ -83,11 +85,11 @@ export default function FamilyProfile() {
     setError(null);
     const f = fields();
     if (!f.husbandName || !f.wifeName || !f.phone || !f.address) { setError('Fill in every field.'); return; }
-    if (!ids.husband || !ids.wife) { setError('Add a photo of both IDs.'); return; }
+    if (!test && (!ids.husband || !ids.wife)) { setError('Add a photo of both IDs.'); return; }
     setBusy(true);
     try {
       await ensureDoc();
-      const nextStatus = status === 'incomplete' || status === 'rejected' ? 'pending' : status;
+      const nextStatus = test ? status : status === 'incomplete' || status === 'rejected' ? 'pending' : status;
       await updateDoc(doc(db, 'families', user!.uid), { ...f, idsUploaded: ids, status: nextStatus, updatedAt: serverTimestamp() });
       router.replace('/family');
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -103,6 +105,7 @@ export default function FamilyProfile() {
       <Field label="Home address" placeholder="1456 52nd St, Brooklyn, NY" value={address} onChangeText={setAddress} editable={!locked} />
       <Select label="Neighborhood" value={neighborhood} onChange={setNeighborhood} groups={NEIGHBORHOOD_GROUPS} />
 
+      {!test && <>
       <H2>IDs for the girls’ safety</H2>
       <P muted>A photo of a driver’s license or passport for each of you. Only the Babysitkinder.com admin sees them. Babysitters only see a “Verified” badge.</P>
       {(['husband', 'wife'] as Who[]).map((who) => (
@@ -114,9 +117,10 @@ export default function FamilyProfile() {
           <Button kind={ids[who] ? 'ghost' : 'dark'} title={ids[who] ? 'Replace photo' : 'Add photo'} busy={uploading === who} onPress={() => pickId(who)} />
         </Card>
       ))}
+      </>}
 
       <ErrorText text={error} />
-      <Button title={status === 'verified' ? 'Save' : 'Send for checking'} onPress={save} busy={busy} />
+      <Button title={status === 'verified' || test ? 'Save' : 'Send for checking'} onPress={save} busy={busy} />
     </Screen>
   );
 }

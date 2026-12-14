@@ -7,8 +7,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { db, storage } from '@/lib/firebase';
 import { LANGUAGE_OPTIONS, NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES, WEEKDAYS } from '@/lib/format';
+import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Pill, Row, Screen, Section, Select, Stepper } from '@/ui/kit';
+import { FeeInfo } from '@/ui/fee-info';
+import { TestBanner } from '@/ui/test-banner';
 import { colors, fonts, radius } from '@/ui/theme';
 
 type Channel = 'text' | 'call' | 'app';
@@ -21,6 +24,7 @@ type Channel = 'text' | 'call' | 'app';
  */
 export default function SitterProfile() {
   const { user } = useSession();
+  const test = useTestMode();
   const [loaded, setLoaded] = useState(false);
   const [exists, setExists] = useState(false);
   const [status, setStatus] = useState('pending');
@@ -76,7 +80,7 @@ export default function SitterProfile() {
     if (!name.trim() || !address.trim()) { setError('Fill in your name and address.'); return; }
     if (phone.replace(/\D/g, '').length < 10) { setError('Type your phone number.'); return; }
     if (age < 18) { setError('You must be 18 or older. Under 18, your father signs you up.'); return; }
-    if (!idSent) { setError('Add a photo of your ID (driver’s license, passport or state ID).'); return; }
+    if (!idSent && !test) { setError('Add a photo of your ID (driver’s license, passport or state ID).'); return; }
     if (!agree) { setError('Please confirm the box at the bottom.'); return; }
     if (!days.length) { setError('Pick at least one day.'); return; }
     if (!languages.length) { setError('Pick the languages you speak (English, Yiddish or both).'); return; }
@@ -89,7 +93,7 @@ export default function SitterProfile() {
       if ((await getDoc(pRef)).exists()) await updateDoc(pRef, account); else await setDoc(pRef, account);
       const sRef = doc(db, 'sitters', user!.uid);
       if (exists) await updateDoc(sRef, { ...card, status });
-      else await setDoc(sRef, { ...card, parentId: user!.uid, selfManaged: true, idUploaded: true, status: 'pending', parentalConsent: true, createdAt: serverTimestamp() });
+      else await setDoc(sRef, { ...card, parentId: user!.uid, selfManaged: true, idUploaded: idSent, status: 'pending', parentalConsent: true, createdAt: serverTimestamp() });
       if (exists) { setSaved(true); setDirty(false); } else router.replace('/sitter');
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
@@ -172,6 +176,8 @@ export default function SitterProfile() {
         </Card>
       </Section>
 
+      <FeeInfo who="you" />
+
       <Section title="Languages">
         <Card>
           <MultiChoice label="Which languages do you speak?" options={LANGUAGE_OPTIONS} value={languages} onChange={ch(setLanguages)} />
@@ -192,11 +198,11 @@ export default function SitterProfile() {
         </Card>
       </Section>
 
-      <Card tone={idSent ? 'ok' : 'lamp'}>
+      {test ? <TestBanner text="We’re testing the app, so no photo ID is needed right now." /> : <Card tone={idSent ? 'ok' : 'lamp'}>
         <Row><P style={{ fontWeight: '700' }}>Photo ID</P>{idSent && <Pill text="✓ Sent" tone="ok" />}</Row>
         <P muted>Driver’s license, passport or state ID, showing your name and birth date. Only Babysitkinder.com staff can see it, never families.</P>
         <Button kind={idSent ? 'ghost' : 'dark'} title={idSent ? 'Replace photo' : 'Add photo of my ID'} onPress={pickId} busy={uploading} />
-      </Card>
+      </Card>}
 
       {!exists && (
         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agree }} onPress={() => setAgree(!agree)}

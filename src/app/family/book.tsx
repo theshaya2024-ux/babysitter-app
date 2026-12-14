@@ -6,9 +6,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { db, functions } from '@/lib/firebase';
 import { APP_FEE_PER_HOUR_CENTS, dateLabel, dollars, FeeMode, nextDays, quote, startTimes, timeLabel } from '@/lib/format';
+import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, Choice, ErrorText, Field, Loading, MoneyLine, P, Screen, Stepper } from '@/ui/kit';
 import { Step } from '@/ui/steps';
+import { TestBanner } from '@/ui/test-banner';
 import { colors, fonts, radius, space } from '@/ui/theme';
 
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -24,6 +26,7 @@ const mins = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); ret
  */
 export default function Book() {
   const { user } = useSession();
+  const test = useTestMode();
   const days = useMemo(() => nextDays(14), []);
   const times = useMemo(() => startTimes(), []);
   const [pickedDate, setDate] = useState(days[0].value);
@@ -34,7 +37,8 @@ export default function Book() {
   const [feeMode, setFeeMode] = useState<FeeMode>('on_top');
   const [notes, setNotes] = useState('');
   const [freeUsed, setFreeUsed] = useState(0);
-  const [ready, setReady] = useState<boolean | null>(null);
+  const [verified, setReady] = useState<boolean | null>(null);
+  const ready = verified === null ? null : test || verified;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,7 +144,7 @@ export default function Book() {
 
       <Step n={6} of={7} title="Pay and notes" done>
         <Stepper label="Pay per hour" value={rate} onChange={setRate} min={10} max={50} format={(v) => `$${v}`} />
-        <Choice<FeeMode> label={`App fee (${fee} an hour)`} value={feeMode} onChange={setFeeMode} options={[
+        <Choice<FeeMode> label={`Transaction fee (${fee} an hour, for card processing and payouts)`} value={feeMode} onChange={setFeeMode} options={[
           { value: 'on_top', label: `I pay it on top: she gets $${rate}` },
           { value: 'included', label: `Take it out of the $${rate}` },
         ]} />
@@ -164,14 +168,14 @@ export default function Book() {
           <MoneyLine label="Hourly rate" value={`${dollars(q.familyPerHourCents)} an hour`} />
           <MoneyLine label="Duration" value={hoursText} />
           <MoneyLine label="Babysitter gets" value={`${dollars(q.sitterPerHourCents)} × ${hours} = ${dollars(q.sitterTotalCents)}`} />
-          <MoneyLine label="App fee" value={q.isFreeBooking ? 'FREE (free booking)' : dollars(q.feeTotalCents)} />
+          <MoneyLine label="Transaction fee" value={q.isFreeBooking ? 'FREE (free booking)' : dollars(q.feeTotalCents)} />
           <View style={st.totalLine} />
           <MoneyLine label="Total" value={dollars(q.familyTotalCents)} strong />
         </View>
         <Text style={st.fine}>Our server checks this price again when you confirm. Your booking page then shows the final amount.</Text>
-        <Card tone="lamp">
+        {test ? <TestBanner text="This is a test booking. Nothing is held or charged on any card." /> : <Card tone="lamp">
           <P>{dollars(q.familyTotalCents)} will be held on your card{date > days[5].value ? ' 6 days before the job' : ''}. It is only charged after the babysitter and you both say the job is done (or 12 hours after it ends if nobody reports a problem). If you cancel or nobody is free, the hold is released.</P>
-        </Card>
+        </Card>}
         <ErrorText text={error} />
         <Button size="lg" title="Confirm booking" onPress={submit} busy={busy} />
       </Step>

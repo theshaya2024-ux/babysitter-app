@@ -48,6 +48,19 @@ let payments: Payments | null = null;
 const pay = () => (payments ??= makePayments(STRIPE_KEY.value()));
 
 // ---------- helpers ----------
+
+/**
+ * TEST MODE (switched on/off by the admin, saved in config/app): for trying the app with real
+ * people before going live. No IDs, no card and no bank are needed, and no real money moves:
+ * bookings made in test mode are marked payment.test and never touch Stripe.
+ */
+let testCache: { on: boolean; at: number } | null = null;
+async function testMode(): Promise<boolean> {
+  if (testCache && Date.now() - testCache.at < 15_000) return testCache.on;
+  const on = (await db.doc("config/app").get()).data()?.testMode === true;
+  testCache = { on, at: Date.now() };
+  return on;
+}
 async function isAdmin(uid: string | undefined): Promise<boolean> {
   if (!uid) return false;
   return (await db.doc(`admins/${uid}`).get()).exists;
@@ -90,7 +103,7 @@ interface JobDoc {
   sitterId: string | null; parentId: string | null; sitterName: string | null;
   offersSent: number;
   endAt: Timestamp;
-  payment: { status: string; amountCents: number; intentId?: string; chargeId?: string; error?: string };
+  payment: { status: string; amountCents: number; intentId?: string; chargeId?: string; error?: string; test?: boolean };
   doneBySitter?: boolean; doneByFamily?: boolean;
   sitterChannel?: string; sitterSelf?: boolean;
   problem?: { by: "family" | "parent"; note: string } | null;
@@ -101,6 +114,7 @@ function summaryOf(job: JobDoc): gw.JobSummary {
     code: job.code, dateLabel: dateLabel(job.date), startLabel: timeLabel(job.startTime),
     hours: job.hours, kids: job.kids, area: job.neighborhood,
     sitterPerHourCents: job.sitterPerHourCents, sitterTotalCents: job.sitterTotalCents,
+    rateCents: job.rateCents, feeMode: job.feeMode, isFreeBooking: job.isFreeBooking,
   };
 }
 
@@ -204,8 +218,13 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
       throw e;
     }
   };
+  const test = await testMode();
   const check = (fam: FirebaseFirestore.DocumentData | undefined) => {
     if (!fam) throw new HttpsError("failed-precondition", "Finish your family sign-up first.");
+    if (test) { // test mode: no IDs or card needed
+      if (!fam.location) throw new HttpsError("failed-precondition", "We couldn't find your address. Check it in your profile.");
+      return fam;
+    }
     if (fam.status !== "verified") throw new HttpsError("failed-precondition", "Your IDs are still being checked. You can book once you're approved.");
     if (!fam.location) throw new HttpsError("failed-precondition", "We couldn't find your address. Check it in your profile.");
     if (!fam.card?.paymentMethodId || !fam.stripeCustomerId) throw new HttpsError("failed-precondition", "Add a card first. Nothing is charged until the job is done.");
@@ -218,9 +237,9 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
   // 1. Hold the money on the card (only if the job is within 6 days; otherwise we hold it later).
   const fam0 = check((await familyRef.get()).data());
   const q0 = priceFor(fam0);
-  const holdLater = !holdNow(startAt.getTime(), Date.now());
+  const holdLater = !test && !holdNow(startAt.getTime(), Date.now());
   let intentId: string | undefined;
-  if (!holdLater) {
+  if (!holdLater && !test) {
     const h = await pay().hold({
       jobId: jobRef.id, amountCents: q0.familyTotalCents, customerId: fam0.stripeCustomerId, paymentMethodId: fam0.card.paymentMethodId,
       description: `Babysitter ${d.date} ${d.startTime}, ${d.hours}h`,
@@ -246,9 +265,11 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
         neighborhood: fam.neighborhood, location: fam.location,
         feeMode: d.feeMode, rateCents: Number(d.rateCents), ...q,
         status: "open", sitterId: null, parentId: null, sitterName: null, offersSent: 0,
-        payment: holdLater
-          ? { status: "scheduled", amountCents: q.familyTotalCents }
-          : { status: "held", amountCents: q.familyTotalCents, intentId },
+        payment: test
+          ? { status: "held", amountCents: q.familyTotalCents, intentId: "test_no_money", test: true }
+          : holdLater
+            ? { status: "scheduled", amountCents: q.familyTotalCents }
+            : { status: "held", amountCents: q.familyTotalCents, intentId },
         doneBySitter: false, doneByFamily: false, problem: null,
       };
       tx.set(jobRef, { ...doc, createdAt: FieldValue.serverTimestamp() });
@@ -472,6 +493,15 @@ async function finishJob(jobId: string, reason: string): Promise<void> {
     return job;
   });
   if (!claimed) return;
+  if (claimed.payment.test) { // test booking: no money moves
+    await jobRef.update({
+      status: "completed", completedAt: FieldValue.serverTimestamp(),
+      "payment.status": "captured", "payment.chargeId": "test_no_money", "payment.capturedAt": FieldValue.serverTimestamp(),
+      payout: { status: "test", amountCents: claimed.sitterTotalCents },
+    });
+    await notify(null, claimed.familyId, { title: "Job finished", body: "Test booking: no money was charged. Thank you for testing!", link: `/family/job/${jobId}`, jobId });
+    return;
+  }
   let chargeId: string;
   try {
     ({ chargeId } = await pay().capture(claimed.payment.intentId!, jobId));
@@ -527,7 +557,7 @@ async function releaseHold(jobId: string): Promise<void> {
   const jobRef = db.doc(`jobs/${jobId}`);
   const job = (await jobRef.get()).data() as JobDoc | undefined;
   if (!job?.payment) return;
-  if (job.payment.status === "held" && job.payment.intentId) {
+  if (job.payment.status === "held" && job.payment.intentId && !job.payment.test) {
     try { await pay().release(job.payment.intentId); } catch (e) {
       logger.error("Release failed", { jobId, e });
       await jobRef.update({ "payment.error": (e as Error).message });
@@ -919,6 +949,59 @@ export const adminDeleteAccount = onCall(async (req: CallableRequest<{ uid?: str
   return { ok: true };
 });
 
+/**
+ * For the admin: accounts that were started but never finished (no IDs sent, no babysitter
+ * profile, no daughter added, or the sign-up broke halfway), so they can be cleaned up.
+ */
+export const adminUnfinishedAccounts = onCall(async (req: CallableRequest) => {
+  await requireAdmin(req);
+  const authUsers: import("firebase-admin/auth").UserRecord[] = [];
+  let token: string | undefined;
+  do {
+    const page = await getAuth().listUsers(1000, token);
+    authUsers.push(...page.users);
+    token = page.pageToken;
+  } while (token && authUsers.length < 10000);
+  const [users, fams, parents, sitters, admins] = await Promise.all(
+    ["users", "families", "parents", "sitters", "admins"].map((c) => db.collection(c).get()));
+  const byId = (s: FirebaseFirestore.QuerySnapshot) => new Map(s.docs.map((d) => [d.id, d.data()]));
+  const U = byId(users), F = byId(fams), P = byId(parents);
+  const A = new Set(admins.docs.map((d) => d.id));
+  const withGirls = new Set(sitters.docs.map((d) => d.data().parentId as string));
+
+  const out: { uid: string; email: string; name: string; role: string | null; createdAt: string; reason: string }[] = [];
+  for (const u of authUsers) {
+    if (A.has(u.uid)) continue;
+    const ud = U.get(u.uid);
+    const role = (ud?.role as string | undefined) ?? null;
+    let reason: string | null = null;
+    if (!ud) reason = "Sign-up didn’t finish";
+    else if (role === "family") {
+      const f = F.get(u.uid);
+      if (!f) reason = "No family details";
+      else if (f.status === "incomplete") reason = f.idsUploaded?.husband || f.idsUploaded?.wife ? "Sent only one ID" : "Never sent the IDs";
+    } else if (role === "sitter") {
+      if (!withGirls.has(u.uid)) reason = "Never sent her babysitter profile and ID";
+    } else if (role === "parent") {
+      if (!withGirls.has(u.uid)) reason = "Never added a daughter";
+    }
+    if (reason) {
+      out.push({ uid: u.uid, email: u.email ?? "", name: String(ud?.name ?? P.get(u.uid)?.name ?? ""), role, createdAt: u.metadata.creationTime, reason });
+    }
+  }
+  out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return { accounts: out };
+});
+
+/** The admin turns test mode on or off (no IDs, no card, no bank, no real money while on). */
+export const adminSetTestMode = onCall(async (req: CallableRequest<{ on: boolean }>) => {
+  const uid = await requireAdmin(req);
+  if (typeof req.data?.on !== "boolean") throw new HttpsError("invalid-argument", "Say on or off.");
+  await db.doc("config/app").set({ testMode: req.data.on, testModeBy: uid, testModeAt: FieldValue.serverTimestamp() }, { merge: true });
+  testCache = null;
+  return { ok: true, testMode: req.data.on };
+});
+
 export const reviewFamily = onCall(async (req: CallableRequest<{ familyId: string; approve: boolean; note?: string }>) => {
   await requireAdmin(req);
   const { familyId, approve } = req.data ?? ({} as { familyId: string; approve: boolean });
@@ -950,8 +1033,10 @@ export const reviewSitter = onCall(async (req: CallableRequest<{ sitterId: strin
   // A babysitter who signed herself up (18+) must have sent a photo ID.
   if (approve && sitter.selfManaged) {
     if (!(sitter.age >= 18)) throw new HttpsError("failed-precondition", "She must be 18 or older to sign up herself.");
-    const [hasId] = await getStorage().bucket().file(`ids/${sitter.parentId}/self.jpg`).exists();
-    if (!hasId) throw new HttpsError("failed-precondition", "She hasn't sent a photo ID yet.");
+    if (!(await testMode())) { // in test mode no ID is needed
+      const [hasId] = await getStorage().bucket().file(`ids/${sitter.parentId}/self.jpg`).exists();
+      if (!hasId) throw new HttpsError("failed-precondition", "She hasn't sent a photo ID yet.");
+    }
   }
   await ref.update({ status: approve ? "approved" : "blocked", reviewedAt: FieldValue.serverTimestamp() });
   return { ok: true };

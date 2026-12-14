@@ -8,12 +8,13 @@ import { dateLabel, dollars, JOB_STATUS, timeLabel } from '@/lib/format';
 import { PAYMENT_TEXT, useNow } from '@/lib/payments';
 import { errorText } from '@/lib/session';
 import { Button, Card, ErrorText, Field, H2, Loading, MoneyLine, P, Pill, Screen } from '@/ui/kit';
+import { TestBanner } from '@/ui/test-banner';
 
 interface Job {
   date: string; startTime: string; hours: number; kids: number; status: string; offersSent: number;
   sitterName: string | null; isFreeBooking: boolean; sitterTotalCents: number; feeTotalCents: number; familyTotalCents: number;
   startAt: { toMillis(): number };
-  payment?: { status: string };
+  payment?: { status: string; test?: boolean };
   doneBySitter?: boolean; doneByFamily?: boolean;
   problem?: { note: string; by: string; resolved?: string } | null;
 }
@@ -62,9 +63,9 @@ export default function FamilyJob() {
 
       <Card>
         <MoneyLine label="Babysitter" value={dollars(job.sitterTotalCents)} />
-        <MoneyLine label="App fee" value={job.isFreeBooking ? 'FREE' : dollars(job.feeTotalCents)} />
+        <MoneyLine label="Transaction fee" value={job.isFreeBooking ? 'FREE' : dollars(job.feeTotalCents)} />
         <MoneyLine label="Total" value={dollars(job.familyTotalCents)} strong />
-        {job.payment && <P muted>{PAYMENT_TEXT[job.payment.status] ?? job.payment.status}</P>}
+        {job.payment && (job.payment.test ? <TestBanner text="Test booking: no money is held, charged or paid." /> : <P muted>{PAYMENT_TEXT[job.payment.status] ?? job.payment.status}</P>)}
       </Card>
 
       <ErrorText text={error} />
@@ -75,7 +76,7 @@ export default function FamilyJob() {
         ) : (
           <Card>
             <H2>Is the job finished?</H2>
-            <P>{job.doneBySitter ? `${job.sitterName} says she finished. ` : ''}When you tap “Job done”, {dollars(job.familyTotalCents)} is charged and her pay goes to her father.</P>
+            <P>{job.doneBySitter ? `${job.sitterName} says she finished. ` : ''}When you tap “Job done”, {job.payment?.test ? 'the test booking is finished (nothing is charged).' : `${dollars(job.familyTotalCents)} is charged and her pay goes to her father.`}</P>
             <Button kind="dark" title="Job done" onPress={() => call('confirmDone')} busy={busy === 'confirmDone'} />
           </Card>
         )
@@ -94,7 +95,7 @@ export default function FamilyJob() {
       {job.problem && !job.problem.resolved && (
         <Card tone="lamp"><H2>Problem reported</H2><P>{job.problem.note}</P><P muted>Nothing is charged until we look at it. We’ll be in touch.</P></Card>
       )}
-      {job.status === 'completed' && <Card tone="ok"><P>Thank you! {dollars(job.familyTotalCents)} was charged to your card.</P></Card>}
+      {job.status === 'completed' && <Card tone="ok"><P>{job.payment?.test ? 'Thank you! Test booking finished. Nothing was charged.' : `Thank you! ${dollars(job.familyTotalCents)} was charged to your card.`}</P></Card>}
       {(job.status === 'open' || job.status === 'accepted') && (
         confirmCancel ? (
           <Card tone="bad">

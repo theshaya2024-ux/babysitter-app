@@ -44,8 +44,8 @@ export function BookingCard({ date, when, details, amount, amountLabel, status, 
  * A new job offer, made to stand out: a gold "New job" badge, the walking time, where it is,
  * and the pay in large type. The action buttons (accept / skip) go in `children`.
  */
-export function OfferCard({ eyebrow, when, where, area, pay, total, walk, children }: {
-  eyebrow?: string; when: string; where: string; area?: string; pay: string; total: string; walk: number; children: ReactNode;
+export function OfferCard({ eyebrow, when, where, area, pay, total, walk, note, children }: {
+  eyebrow?: string; when: string; where: string; area?: string; pay: string; total: string; walk: number; note?: string | null; children: ReactNode;
 }) {
   return (
     <View style={s.offer}>
@@ -75,6 +75,7 @@ export function OfferCard({ eyebrow, when, where, area, pay, total, walk, childr
           <Text style={s.payTotal}>{total}</Text>
         </View>
       </View>
+      {note ? <Text style={s.feeNote}>{note}</Text> : null}
       <View style={s.actions}>{children}</View>
     </View>
   );
@@ -94,6 +95,7 @@ const s = StyleSheet.create({
   offer: { backgroundColor: colors.panel, borderRadius: radius.lg, borderWidth: 1, borderColor: '#eadbb4', padding: 20, paddingLeft: 24, gap: 16, boxShadow: shadow.raised, overflow: 'hidden' },
   offerBar: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, backgroundColor: colors.gold },
   offerEyebrow: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.honeyDeep },
+  feeNote: { fontFamily: fonts.semi, fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: -6 },
   offerHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   newBadge: { backgroundColor: colors.gold, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
   newBadgeText: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', color: '#fff' },

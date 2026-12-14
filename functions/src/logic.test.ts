@@ -7,14 +7,12 @@ import { parseReply, normalizePhone, sign, keyMatches, offerMessage } from "./ga
 import { localToDate, timeLabel, dateLabel } from "./time";
 import { statsDelta, takeRate } from "./stats";
 
-test("free bookings: first two have no fee", () => {
+test("no free bookings: the $3/hour fee applies from the very first booking", () => {
   const q0 = quote({ rateCents: 1500, hours: 4, feeMode: "on_top", freeBookingsUsed: 0 });
-  assert.equal(q0.isFreeBooking, true);
-  assert.equal(q0.familyTotalCents, 6000);
+  assert.equal(q0.isFreeBooking, false);
+  assert.equal(q0.familyTotalCents, 7200);
   assert.equal(q0.sitterTotalCents, 6000);
-  assert.equal(q0.feeTotalCents, 0);
-  assert.equal(quote({ rateCents: 1500, hours: 4, feeMode: "on_top", freeBookingsUsed: 1 }).isFreeBooking, true);
-  assert.equal(quote({ rateCents: 1500, hours: 4, feeMode: "on_top", freeBookingsUsed: 2 }).isFreeBooking, false);
+  assert.equal(q0.feeTotalCents, 1200);
 });
 
 test("fee on top: girl gets $15, family pays $18 an hour", () => {

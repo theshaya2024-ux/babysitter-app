@@ -5,21 +5,24 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { db, functions } from '@/lib/firebase';
-import { dateLabel, dollars, timeLabel } from '@/lib/format';
+import { dateLabel, dollars, timeLabel, feeNote } from '@/lib/format';
 import { openStripeStep, useNow } from '@/lib/payments';
+import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { AlertsBox } from '@/ui/alerts';
 import { BookingCard, OfferCard } from '@/ui/cards';
+import { TestBanner } from '@/ui/test-banner';
 import { Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pill, Progress, Row, Screen, Section } from '@/ui/kit';
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
 interface Me { firstName: string; status: string }
-interface Offer { id: string; walkMinutes: number; summary: { date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number } }
+interface Offer { id: string; walkMinutes: number; summary: { date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
 interface Job { id: string; date: string; startTime: string; hours: number; status: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean }
 
 /** Home for a babysitter 18+: new jobs near her, her jobs, and her bank. */
 export default function SitterHome() {
   const { user, logOut } = useSession();
+  const test = useTestMode();
   const now = useNow();
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [bankReady, setBankReady] = useState<boolean | null>(null);
@@ -86,7 +89,7 @@ export default function SitterHome() {
           <OfferCard key={o.id} area={o.summary.area}
             when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
             where={`${o.summary.hours} hours · ${o.summary.kids} ${o.summary.kids === 1 ? 'child' : 'children'}`}
-            pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes}>
+            pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes} note={feeNote(o.summary, 'you')}>
             <View style={{ flex: 2, minWidth: 160 }}><Button size="lg" title="Take this job" onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
             <View style={{ flex: 1, minWidth: 90 }}><Button size="lg" kind="outline" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>
           </OfferCard>
@@ -107,7 +110,7 @@ export default function SitterHome() {
         ) : jobs.map((j) => (
           <BookingCard key={j.id} date={j.date} when={`${dateLabel(j.date)} · ${timeLabel(j.startTime)}`}
             details={`${j.familyName} · ${j.hours} hours`}
-            amount={dollars(j.sitterTotalCents)} amountLabel={bankReady ? 'to your bank' : 'waits for your bank'}
+            amount={dollars(j.sitterTotalCents)} amountLabel={test ? 'test, no real pay' : bankReady ? 'to your bank' : 'waits for your bank'}
             status={j.status === 'arrived' ? { text: 'Arrived ✓', tone: 'ok' } : { text: 'Booked', tone: 'info' }}>
             {j.address ? (
               <View style={st.addr}><View style={st.pin} /><Text style={st.addrText}><Text style={{ fontFamily: fonts.bold }}>Address: </Text>{j.address}</Text></View>
@@ -121,26 +124,30 @@ export default function SitterHome() {
       </Section>
 
       {/* 3. Bank and payment status */}
+      {test ? (
+        <Section title="Payments"><TestBanner text="We’re testing the app, so no bank is needed and no real pay is sent." /></Section>
+      ) : (
       <Section title="Payments">
-        <Card accent={bankReady ? 'green' : 'gold'}>
-          <View style={st.bankTop}>
-            <View style={[st.bankIcon, bankReady && { backgroundColor: colors.okSoft }]}><Text style={[st.bankIconText, bankReady && { color: colors.ok }]}>$</Text></View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <H2>Your bank</H2>
-              <Text style={st.bankSub}>Secured by Stripe</Text>
+          <Card accent={bankReady ? 'green' : 'gold'}>
+            <View style={st.bankTop}>
+              <View style={[st.bankIcon, bankReady && { backgroundColor: colors.okSoft }]}><Text style={[st.bankIconText, bankReady && { color: colors.ok }]}>$</Text></View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <H2>Your bank</H2>
+                <Text style={st.bankSub}>Secured by Stripe</Text>
+              </View>
+              {bankReady ? <Pill text="✓ Connected" tone="ok" /> : <Pill text="Not connected" tone="lamp" />}
             </View>
-            {bankReady ? <Pill text="✓ Connected" tone="ok" /> : <Pill text="Not connected" tone="lamp" />}
-          </View>
-          {jobs.length > 0 && (
-            <View style={st.payRow}>
-              <Text style={st.payRowLabel}>Pay from upcoming jobs</Text>
-              <Text style={st.payRowValue}>{dollars(earningsAhead)}</Text>
-            </View>
-          )}
-          <P muted={Boolean(bankReady)}>{bankReady ? 'Your pay goes to this account after each job.' : 'Connect your bank so you can get paid. It is done on Stripe’s secure page. Pay you earn before that waits for you.'}</P>
-          {!bankReady && <Button title="Connect my bank" onPress={() => run('bank', () => openStripeStep('startPayoutSetup'))} busy={busy === 'bank'} />}
-        </Card>
-      </Section>
+            {jobs.length > 0 && (
+              <View style={st.payRow}>
+                <Text style={st.payRowLabel}>Pay from upcoming jobs</Text>
+                <Text style={st.payRowValue}>{dollars(earningsAhead)}</Text>
+              </View>
+            )}
+            <P muted={Boolean(bankReady)}>{bankReady ? 'Your pay goes to this account after each job.' : 'Connect your bank so you can get paid. It is done on Stripe’s secure page. Pay you earn before that waits for you.'}</P>
+            {!bankReady && <Button title="Connect my bank" onPress={() => run('bank', () => openStripeStep('startPayoutSetup'))} busy={busy === 'bank'} />}
+          </Card>
+        </Section>
+      )}
 
       {/* 4. Profile and availability */}
       <Section title="Profile and availability">

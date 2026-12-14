@@ -7,9 +7,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import { db, functions } from '@/lib/firebase';
 import { openStripeStep } from '@/lib/payments';
 import { dateLabel, dollars, FREE_BOOKINGS, JOB_STATUS, timeLabel } from '@/lib/format';
+import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { AlertsBox } from '@/ui/alerts';
 import { BookingCard } from '@/ui/cards';
+import { TestBanner } from '@/ui/test-banner';
 import { Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pill, Row, Screen, Section } from '@/ui/kit';
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
@@ -18,6 +20,7 @@ interface Job { id: string; date: string; startTime: string; hours: number; stat
 
 export default function FamilyHome() {
   const { user, logOut } = useSession();
+  const test = useTestMode();
   const [family, setFamily] = useState<Family | null | undefined>(undefined);
   const [jobs, setJobs] = useState<Job[]>([]);
   const { card: cardSession } = useLocalSearchParams<{ card?: string }>();
@@ -54,7 +57,7 @@ export default function FamilyHome() {
 
   const freeLeft = Math.max(0, FREE_BOOKINGS - (family.freeBookingsUsed ?? 0));
   const idsDone = Boolean(family.idsUploaded?.husband && family.idsUploaded?.wife) && family.status !== 'incomplete';
-  const ready = family.status === 'verified' && Boolean(family.card);
+  const ready = test || (family.status === 'verified' && Boolean(family.card));
 
   const upcoming = jobs.filter((j) => ['open', 'accepted', 'arrived'].includes(j.status));
   const past = jobs.filter((j) => !['open', 'accepted', 'arrived'].includes(j.status));
@@ -86,15 +89,15 @@ export default function FamilyHome() {
         </View>
         <Text style={st.heroText}>
           {ready
-            ? (freeLeft > 0 ? `Your next ${freeLeft === 1 ? 'booking is' : `${freeLeft} bookings are`} free of the app fee.` : 'Pick a time and the pay. Girls nearby get it right away.')
+            ? (freeLeft > 0 ? `Your next ${freeLeft === 1 ? 'booking is' : `${freeLeft} bookings are`} free of the transaction fee.` : 'Pick a time and the pay. Girls nearby get it right away.')
             : `Finish ${stepsLeft === 1 ? 'the last step' : `${stepsLeft} short steps`} below, then you can book.`}
         </Text>
         {!ready && <Bar value={stepsDone / 3} />}
         <Button kind="gold" size="lg" title="Book a Babysitter" disabled={!ready} onPress={() => router.push('/family/book')} />
       </View>
 
-      {/* 2. Safety checks and card. */}
-      <Section title="Verification" right={ready ? <Pill text="All set" tone="ok" dot /> : undefined}>
+      {/* 2. Safety checks and card (not needed in test mode). */}
+      {test ? <TestBanner /> : <Section title="Verification" right={ready ? <Pill text="All set" tone="ok" dot /> : undefined}>
         {ready ? (
           <Card>
             <Check text="Both IDs sent (husband and wife)" />
@@ -119,7 +122,7 @@ export default function FamilyHome() {
             <ErrorText text={cardError} />
           </Card>
         )}
-      </Section>
+      </Section>}
 
       {/* 3. Bookings. */}
       <Section title="Upcoming bookings" right={upcoming.length ? <Pill text={String(upcoming.length)} tone="muted" /> : undefined}>

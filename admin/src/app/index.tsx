@@ -6,6 +6,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { db } from '@/lib/firebase';
 import { count, Counters, dayNum, money, shortDate, takeRate, todayNY } from '@/lib/format';
 import { Grid, Page, Panel, Row, Stat, Tabs, Txt } from '@/ui/kit';
+import { TestModeSwitch } from '@/ui/test-mode';
 import { c, f } from '@/ui/theme';
 
 type Period = 'today' | '7' | '30' | 'all';
@@ -70,6 +71,7 @@ export default function Overview() {
     <Page title="Overview" right={<Tabs value={period} onChange={setPeriod} options={[
       { value: 'today', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: 'all', label: 'All time' },
     ]} />}>
+      <TestModeSwitch />
       <View style={s.lead}>
         <Text style={s.leadBig}>{count(t.posted)} jobs came up {periodName}</Text>
         <Text style={s.leadSmall}>{count(t.taken)} were taken ({takeRate(t)}%), {count(t.completed)} finished. Families paid {money(t.grossCents)}; your fees were {money(t.feeCents)}.</Text>

@@ -1,4 +1,6 @@
 /** Shared display helpers. Prices themselves come from functions/src/pricing.ts (the server's rules). */
+import { APP_FEE_PER_HOUR_CENTS, dollars } from '../../functions/src/pricing';
+
 export { quote, dollars, APP_FEE_PER_HOUR_CENTS, FREE_BOOKINGS } from '../../functions/src/pricing';
 export type { FeeMode } from '../../functions/src/pricing';
 export { NEIGHBORHOOD_NAMES } from '../../functions/src/geo';
@@ -51,6 +53,18 @@ export function startTimes(): { value: string; label: string }[] {
 /** Languages a babysitter can choose (the database only accepts these). */
 export const LANGUAGES = ['English', 'Yiddish'] as const;
 export const LANGUAGE_OPTIONS = LANGUAGES.map((l) => ({ value: l as string, label: l }));
+
+/**
+ * One sentence for a job offer: does the $3/hour transaction fee come out of the babysitter's
+ * pay, or did the family add it on top? `who` is "you" (babysitter 18+) or "her" (father's view).
+ */
+export function feeNote(s: { feeMode?: string; isFreeBooking?: boolean; rateCents?: number }, who: 'you' | 'her' = 'you'): string | null {
+  const fee = dollars(APP_FEE_PER_HOUR_CENTS);
+  if (s.isFreeBooking) return 'No transaction fee on this job.';
+  if (s.feeMode === 'included') return `The family offered ${dollars(s.rateCents ?? 0)}/hour. The ${fee}/hour transaction fee comes out of ${who === 'you' ? 'your' : 'her'} pay.`;
+  if (s.feeMode === 'on_top') return `The family added the ${fee}/hour transaction fee on top, so ${who === 'you' ? 'you get' : 'she gets'} the full pay.`;
+  return null;
+}
 
 export const WEEKDAYS = DAYS.map((label, value) => ({ value, label }));
 

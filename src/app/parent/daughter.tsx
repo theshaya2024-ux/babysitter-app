@@ -5,6 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { db } from '@/lib/firebase';
 import { LANGUAGE_OPTIONS, WEEKDAYS } from '@/lib/format';
+import { FeeInfo } from '@/ui/fee-info';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Screen, Stepper } from '@/ui/kit';
 import { colors, fonts } from '@/ui/theme';
@@ -82,6 +83,7 @@ export default function Daughter() {
       <Stepper label="Lowest pay she’ll take" value={minRate} onChange={setMinRate} min={0} max={50} format={(v) => `$${v}/h`} />
       <MultiChoice label="Days she can babysit" options={WEEKDAYS} value={days} onChange={setDays} />
       <MultiChoice label="Languages she speaks" options={LANGUAGE_OPTIONS} value={languages} onChange={setLanguages} />
+      <FeeInfo who="her" />
 
       {id && (status === 'approved' || status === 'paused') && (
         <Choice label="Job alerts" value={status} onChange={setStatus} options={[{ value: 'approved', label: 'On' }, { value: 'paused', label: 'Paused' }]} />

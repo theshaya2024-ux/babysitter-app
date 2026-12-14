@@ -14,6 +14,12 @@ service cloud.firestore {
     function myRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
 
     // Admin list: create the doc admins/<your user id> by hand in the Firebase console.
+    // App switches (test mode). Everyone may read them; only the server writes them.
+    match /config/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /admins/{uid} {
       allow read: if isMe(uid);
       allow write: if false;

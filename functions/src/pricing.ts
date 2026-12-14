@@ -2,8 +2,8 @@
  * Pricing rules. This file is the single source of truth: the server always
  * recomputes prices here, so a changed app can never lower the fee.
  *
- * - The app charges APP_FEE_PER_HOUR for every booked hour.
- * - Each family's first FREE_BOOKINGS bookings have no fee.
+ * - A transaction fee of APP_FEE_PER_HOUR is charged for every booked hour (card processing and payouts).
+ * - FREE_BOOKINGS: how many first bookings have no fee. Now 0: the fee applies from the first booking.
  * - The family picks who carries the fee:
  *     "on_top"   → the babysitter gets the full rate, the family pays rate + fee
  *     "included" → the family pays the rate, the babysitter gets rate − fee
@@ -11,7 +11,7 @@
  */
 
 export const APP_FEE_PER_HOUR_CENTS = 300;
-export const FREE_BOOKINGS = 2;
+export const FREE_BOOKINGS = 0;
 export const MIN_RATE_CENTS = 1000; // $10/hour
 export const MAX_RATE_CENTS = 5000; // $50/hour
 export const MIN_HOURS = 1;

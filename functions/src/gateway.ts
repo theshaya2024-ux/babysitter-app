@@ -8,7 +8,7 @@
  * This file holds the pure parts: message wording, reply parsing, signatures.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { dollars } from "./pricing";
+import { APP_FEE_PER_HOUR_CENTS as APP_FEE_CENTS, dollars } from "./pricing";
 
 export type OutboundType =
   | "job_offer"
@@ -46,6 +46,18 @@ export interface JobSummary {
   area: string; // neighborhood or cross streets, never the exact address before accepting
   sitterPerHourCents: number;
   sitterTotalCents: number;
+  /** What the family offered per hour, and who carries the $3/hour transaction fee. */
+  rateCents?: number;
+  feeMode?: "on_top" | "included";
+  isFreeBooking?: boolean;
+}
+
+/** One short sentence: does the transaction fee come out of her pay or did the family add it? */
+export function feeNote(j: JobSummary): string {
+  if (j.isFreeBooking) return "No transaction fee on this job.";
+  if (j.feeMode === "included") return `The family offered ${dollars(j.rateCents ?? 0)}/hour; the ${dollars(APP_FEE_CENTS)}/hour transaction fee comes out of your pay.`;
+  if (j.feeMode === "on_top") return `The family added the ${dollars(APP_FEE_CENTS)}/hour transaction fee on top, so you get the full pay.`;
+  return "";
 }
 
 export function offerMessage(j: JobSummary, walkMinutes: number): string {
@@ -53,6 +65,7 @@ export function offerMessage(j: JobSummary, walkMinutes: number): string {
     `${BRAND}: New babysitting job ${j.dateLabel} at ${j.startLabel}, ${hoursLabel(j.hours)}. ` +
     `${j.area}, about ${walkMinutes} minute${walkMinutes === 1 ? "" : "s"} walk. ${j.kids} ${j.kids === 1 ? "child" : "children"}. ` +
     `Pay ${dollars(j.sitterPerHourCents)} an hour, ${dollars(j.sitterTotalCents)} total. ` +
+    (feeNote(j) ? `${feeNote(j)} ` : "") +
     `Reply 1 to take it, or 0 to skip. Job number ${j.code}.`
   );
 }

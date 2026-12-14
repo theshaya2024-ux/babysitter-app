@@ -103,7 +103,7 @@ ok(await until(async () => (await adb.doc(`sitters/${s1.id}`).get()).data().phon
 await adm.call('reviewSitter', { sitterId: s1.id, approve: true });
 await adm.call('reviewSitter', { sitterId: s2.id, approve: true });
 
-console.log('4. Card on file, then the family books (free booking #1)');
+console.log('4. Card on file, then the family books (the $3/hour fee applies from the first booking)');
 await denied(fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 3, kids: 2, rateCents: 1500, feeMode: 'on_top' }), 'cannot book without a card', /Add a card/);
 await denied(updateDoc(doc(fam.db, 'families', fam.uid), { card: { paymentMethodId: 'pm_mine', last4: '1111', brand: 'visa' } }), 'family cannot write card details themselves');
 ok((await fam.call('startCardSetup', {})).done === true, 'card saved (test mode)');
@@ -111,8 +111,8 @@ ok((await adb.doc(`families/${fam.uid}`).get()).data().card?.last4 === '4242', '
 const job = await fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 3, kids: 2, rateCents: 1500, feeMode: 'on_top', notes: 'Kids go to sleep at 8:30' });
 ok(job.jobId, 'job created');
 const jd = (await adb.doc(`jobs/${job.jobId}`).get()).data();
-ok(jd.isFreeBooking === true && jd.familyTotalCents === 4500 && jd.feeTotalCents === 0, 'first booking is free: family pays $45, no fee');
-ok(jd.payment?.status === 'held' && jd.payment.amountCents === 4500 && jd.payment.intentId, '$45 is HELD on the card (not charged)');
+ok(jd.isFreeBooking === false && jd.familyTotalCents === 5400 && jd.sitterTotalCents === 4500 && jd.feeTotalCents === 900, 'first booking already has the fee: family pays $54 (girl $45 + $9 fee)');
+ok(jd.payment?.status === 'held' && jd.payment.amountCents === 5400 && jd.payment.intentId, '$54 is HELD on the card (not charged)');
 const offers = await adb.collection('offers').where('jobId', '==', job.jobId).get();
 ok(offers.size === 1 && offers.docs[0].data().sitterId === s1.id, 'offer goes only to Chaya ($15 is below Esty’s $25 minimum)');
 const offerMsg = await until(() => received.find((m) => m.type === 'job_offer'));
@@ -160,7 +160,7 @@ ok((await alertsFor(fam.uid)).some((a) => a.title === 'Chaya says she finished')
 await denied(dad.call('confirmDone', { jobId: job.jobId }), 'father doesn’t need to confirm too (Chaya texts herself)', /replies 3/);
 await fam.call('confirmDone', { jobId: job.jobId });
 j1 = (await adb.doc(`jobs/${job.jobId}`).get()).data();
-ok(j1.status === 'completed' && j1.payment.status === 'captured' && j1.payment.chargeId, 'both said done: $45 charged, job completed');
+ok(j1.status === 'completed' && j1.payment.status === 'captured' && j1.payment.chargeId, 'both said done: $54 charged, job completed');
 ok(j1.payout?.status === 'waiting_for_bank', 'father has no bank yet: pay waits for him');
 ok(await until(() => received.find((m) => m.type === 'parent_update' && /Connect your bank/.test(m.message))), 'father texted to connect his bank');
 await denied(updateDoc(doc(dad.db, 'parents', dad.uid), { payouts: { accountId: 'acct_mine', ready: true } }), 'father cannot fake a bank connection');
@@ -169,11 +169,11 @@ j1 = (await adb.doc(`jobs/${job.jobId}`).get()).data();
 ok(j1.payout?.status === 'sent' && j1.payout.amountCents === 4500, '$45 sent to the father');
 ok(await until(() => received.find((m) => m.type === 'parent_update' && /on its way to your bank/.test(m.message))), 'father told the money is on its way');
 
-console.log('7. Bookings 2 and 3: free, then the $3/hour fee');
+console.log('7. More bookings, all with the $3/hour fee');
 const j2 = await fam.call('createJob', { date: tomorrow, startTime: '21:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'included' });
-ok((await adb.doc(`jobs/${j2.jobId}`).get()).data().isFreeBooking === true, 'second booking still free');
+ok((await adb.doc(`jobs/${j2.jobId}`).get()).data().isFreeBooking === false, 'second booking also has the fee');
 await fam.call('cancelJob', { jobId: j2.jobId });
-ok((await adb.doc(`families/${fam.uid}`).get()).data().freeBookingsUsed === 1, 'cancelling gives the free booking back');
+ok(((await adb.doc(`families/${fam.uid}`).get()).data().freeBookingsUsed ?? 0) === 0, 'no free bookings are counted');
 ok((await adb.doc(`jobs/${j2.jobId}`).get()).data().payment.status === 'released', 'cancelling releases the hold');
 const j21 = await fam.call('createJob', { date: tomorrow, startTime: '21:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'included' });
 
@@ -183,7 +183,7 @@ await fam.call('startCardSetup', {});
 
 const j3 = await fam.call('createJob', { date: tomorrow, startTime: '22:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'included' });
 const j3d = (await adb.doc(`jobs/${j3.jobId}`).get()).data();
-ok(!j3d.isFreeBooking && j3d.familyTotalCents === 3000 && j3d.sitterTotalCents === 2400 && j3d.feeTotalCents === 600, 'fee included: family $30, girl $24, app $6');
+ok(!j3d.isFreeBooking && j3d.familyTotalCents === 3000 && j3d.sitterTotalCents === 2400 && j3d.feeTotalCents === 600, 'fee included: family $30, girl $24, transaction fee $6');
 const j4 = await fam.call('createJob', { date: tomorrow, startTime: '23:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'on_top' });
 const j4d = (await adb.doc(`jobs/${j4.jobId}`).get()).data();
 ok(j4d.familyTotalCents === 3600 && j4d.sitterTotalCents === 3000, 'fee on top: family $36, girl $30');
@@ -220,7 +220,7 @@ ok((await adb.doc(`sitters/${s1.id}`).get()).data().status === 'paused', 'STOP p
 console.log('11. Admin totals');
 const totals = await until(async () => { const d = (await adb.doc('stats/all').get()).data(); return d?.posted === 6 && d?.completed === 2 && d?.cancelled === 2 && d; });
 ok(totals && totals.posted === 6 && totals.taken === 3 && totals.completed === 2 && totals.cancelled === 2 && totals.expired === 1, 'counted 6 posted, 3 taken, 2 finished, 2 cancelled, 1 nobody free');
-ok(totals && totals.grossCents === 8100 && totals.feeCents === 600, 'money in $81, fee $6');
+ok(totals && totals.grossCents === 9000 && totals.feeCents === 1500, 'money in $90, transaction fees $15');
 ok(totals && totals.byArea?.['Boro Park']?.posted === 6, 'counted by neighborhood');
 await denied(getDoc(doc(fam.db, 'stats', 'all')), 'families cannot see the totals');
 ok((await getDoc(doc(adm.db, 'stats', 'all'))).exists(), 'admin can see the totals');
@@ -282,6 +282,52 @@ console.log('12b. Deleting accounts');
   ok(!(await adb.doc(`sitters/${s2.id}`).get()).exists, 'admin removed one girl’s card');
   ok((await adb.doc(`parents/${dad.uid}`).get()).exists, 'her father’s account stays');
   await denied(adm.call('adminDeleteAccount', { uid: adm.uid }), 'an admin account cannot be deleted this way', /admin|precondition/i);
+}
+
+console.log('12c. Accounts that were never finished');
+{ const half = await client('half@test.com'); // made a sign-in, nothing else
+  await denied(half.call('adminUnfinishedAccounts', {}), 'hacker test: only the admin can see unfinished accounts', /admin|permission/i);
+  const list = (await adm.call('adminUnfinishedAccounts', {})).accounts;
+  const row = list.find((a) => a.uid === half.uid);
+  ok(row && /didn’t finish/.test(row.reason), 'admin sees the half-made account');
+  ok(!list.some((a) => a.uid === adm.uid), 'admin accounts are not listed');
+  ok(!list.some((a) => a.uid === fam.uid), 'finished, approved families are not listed');
+  await adm.call('adminDeleteAccount', { uid: half.uid });
+  ok(!(await adm.call('adminUnfinishedAccounts', {})).accounts.some((a) => a.uid === half.uid), 'admin deleted it; it is gone from the list');
+}
+
+console.log('12d. Test mode (no IDs, no card, no real money)');
+{ await denied(setDoc(doc(fam.db, 'config', 'app'), { testMode: true }), 'hacker test: nobody can flip test mode by writing it');
+  await denied(fam.call('adminSetTestMode', { on: true }), 'hacker test: only the admin can turn test mode on', /admin|permission/i);
+  const tf = await client('tester@test.com');
+  await setDoc(doc(tf.db, 'users', tf.uid), { role: 'family', name: 'Test Family' });
+  await setDoc(doc(tf.db, 'families', tf.uid), { husbandName: 'Test Fam', wifeName: 'Test Fam', familyName: 'Fam', phone: '718-555-0190', email: 'tester@test.com', address: '1310 50th St', neighborhood: 'Boro Park', status: 'incomplete', idsUploaded: { husband: false, wife: false }, freeBookingsUsed: 0 });
+  await until(async () => (await adb.doc(`families/${tf.uid}`).get()).data().location);
+  const book = () => tf.call('createJob', { date: tomorrow, startTime: '21:00', hours: 2, kids: 1, rateCents: 1500, feeMode: 'on_top' });
+  await denied(book(), 'test mode off: a family without IDs or card cannot book', /failed-precondition/);
+  await adm.call('adminSetTestMode', { on: true });
+  ok((await getDoc(doc(tf.db, 'config', 'app'))).data()?.testMode === true, 'admin turned test mode on; everyone can see it');
+  await new Promise((r) => setTimeout(r, 16000)); // the server re-reads the switch every 15 seconds
+  const tj = await book();
+  const tjd = (await adb.doc(`jobs/${tj.jobId}`).get()).data();
+  ok(tjd && tjd.payment.test === true && tjd.payment.status === 'held', 'test mode on: booked with no IDs and no card; marked as a test booking');
+  const tOffer = (await adb.collection('offers').where('jobId', '==', tj.jobId).where('sitterId', '==', riv.uid).get()).docs[0];
+  ok(tOffer, 'the babysitter nearby got the test job');
+  if (tOffer) {
+    await riv.call('respondToOffer', { offerId: tOffer.id, accept: true });
+    await adb.doc(`jobs/${tj.jobId}`).update({ startAt: past(2), endAt: past(0) });
+    await riv.call('checkIn', { jobId: tj.jobId });
+    await riv.call('confirmDone', { jobId: tj.jobId });
+    await tf.call('confirmDone', { jobId: tj.jobId });
+    const done = (await adb.doc(`jobs/${tj.jobId}`).get()).data();
+    ok(done.status === 'completed' && done.payment.chargeId === 'test_no_money' && done.payout.status === 'test', 'test job finished: nothing charged, no pay sent');
+  }
+  const tj2 = await book();
+  await tf.call('cancelJob', { jobId: tj2.jobId });
+  ok((await adb.doc(`jobs/${tj2.jobId}`).get()).data().payment.status === 'released', 'cancelling a test booking works too');
+  await adm.call('adminSetTestMode', { on: false });
+  await new Promise((r) => setTimeout(r, 16000));
+  await denied(book(), 'test mode off again: IDs and card are required again', /failed-precondition/);
 }
 
 console.log('13. Flood protection');

@@ -5,16 +5,18 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { db, functions } from '@/lib/firebase';
-import { dateLabel, dollars, timeLabel } from '@/lib/format';
+import { dateLabel, dollars, timeLabel, feeNote } from '@/lib/format';
 import { openStripeStep, useNow } from '@/lib/payments';
+import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { AlertsBox } from '@/ui/alerts';
 import { BookingCard, OfferCard } from '@/ui/cards';
+import { TestBanner } from '@/ui/test-banner';
 import { Avatar, Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pill, Progress, Row, Screen, Section } from '@/ui/kit';
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
 interface Sitter { id: string; firstName: string; age: number; status: string; channel: string; maxWalkMinutes: number; minRateCents: number }
-interface Offer { id: string; sitterName: string; walkMinutes: number; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string } }
+interface Offer { id: string; sitterName: string; walkMinutes: number; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
 interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean; problem?: unknown; sitterChannel?: string }
 interface Payouts { accountId?: string; ready?: boolean }
 
@@ -27,6 +29,7 @@ const CHANNEL: Record<string, string> = { text: 'Texts', call: 'Phone calls', ap
 /** The father's home: his daughters, job offers waiting for an answer, and jobs in progress. */
 export default function ParentHome() {
   const { user, logOut } = useSession();
+  const test = useTestMode();
   const [hasProfile, setHasProfile] = useState<boolean | null>(null);
   const now = useNow();
   const [payouts, setPayouts] = useState<Payouts | null>(null);
@@ -91,7 +94,7 @@ export default function ParentHome() {
             <OfferCard key={o.id} eyebrow={`For ${o.sitterName}`}
               when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
               area={o.summary.area} where={`${o.summary.hours} hours · ${o.summary.kids} ${o.summary.kids === 1 ? 'child' : 'children'}`}
-              pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes}>
+              pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes} note={feeNote(o.summary, 'her')}>
               <View style={{ flex: 2, minWidth: 160 }}><Button title={`Accept for ${o.sitterName}`} onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
               <View style={{ flex: 1, minWidth: 90 }}><Button kind="ghost" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>
             </OfferCard>
@@ -104,7 +107,7 @@ export default function ParentHome() {
           {jobs.map((j) => (
             <BookingCard key={j.id} date={j.date} when={`${j.sitterName}: ${dateLabel(j.date)}`}
               details={`${timeLabel(j.startTime)} · ${j.hours} hours · ${j.familyName}`}
-              amount={dollars(j.sitterTotalCents)} amountLabel="to your bank"
+              amount={dollars(j.sitterTotalCents)} amountLabel={test ? 'test, no real pay' : 'to your bank'}
               status={j.status === 'arrived' ? { text: 'Arrived ✓', tone: 'ok' } : { text: 'Booked', tone: 'info' }}>
               {j.address ? <P><Text style={{ fontWeight: '700' }}>Address: </Text>{j.address}</P> : null}
               <Progress steps={['Booked', 'Arrived', 'Finished']} current={j.doneBySitter ? 2 : j.status === 'arrived' ? 1 : 0} />
@@ -150,22 +153,26 @@ export default function ParentHome() {
         <Button kind="outline" title="+ Add a daughter" onPress={() => router.push('/parent/daughter')} />
       </Section>
 
+      {test ? (
+        <Section title="Payments"><TestBanner text="We’re testing the app, so no bank is needed and no real pay is sent." /></Section>
+      ) : (
       <Section title="Payments">
-        <Card accent={payouts?.ready ? 'green' : 'gold'}>
-          <View style={st.bankTop}>
-            <View style={[st.bankIcon, payouts?.ready && { backgroundColor: colors.okSoft }]}><Text style={[st.bankIconText, payouts?.ready && { color: colors.ok }]}>$</Text></View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <H2>Your bank</H2>
-              <Text style={st.bankSub}>Secured by Stripe</Text>
+          <Card accent={payouts?.ready ? 'green' : 'gold'}>
+            <View style={st.bankTop}>
+              <View style={[st.bankIcon, payouts?.ready && { backgroundColor: colors.okSoft }]}><Text style={[st.bankIconText, payouts?.ready && { color: colors.ok }]}>$</Text></View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <H2>Your bank</H2>
+                <Text style={st.bankSub}>Secured by Stripe</Text>
+              </View>
+              {payouts?.ready ? <Pill text="✓ Connected" tone="ok" /> : <Pill text="Not connected" tone="lamp" />}
             </View>
-            {payouts?.ready ? <Pill text="✓ Connected" tone="ok" /> : <Pill text="Not connected" tone="lamp" />}
-          </View>
-          <P muted={payouts?.ready}>{payouts?.ready
-            ? 'Your daughters’ pay goes to this account after each job.'
-            : 'Connect your bank so your daughters’ pay can be sent to you. It is done on Stripe’s secure page. Pay earned before you connect waits for you.'}</P>
-          {!payouts?.ready && <Button title={payouts?.accountId ? 'Finish connecting your bank' : 'Connect your bank'} onPress={connectBank} busy={busy === 'bank'} />}
-        </Card>
-      </Section>
+            <P muted={payouts?.ready}>{payouts?.ready
+              ? 'Your daughters’ pay goes to this account after each job.'
+              : 'Connect your bank so your daughters’ pay can be sent to you. It is done on Stripe’s secure page. Pay earned before you connect waits for you.'}</P>
+            {!payouts?.ready && <Button title={payouts?.accountId ? 'Finish connecting your bank' : 'Connect your bank'} onPress={connectBank} busy={busy === 'bank'} />}
+          </Card>
+        </Section>
+      )}
 
       <Section title="Account settings">
         <ListGroup>
