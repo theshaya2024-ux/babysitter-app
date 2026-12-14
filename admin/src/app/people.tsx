@@ -34,6 +34,9 @@ export default function People() {
   const [rows, setRows] = useState<Doc[]>([]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null); // row waiting for "Yes, delete"
+  const [deleting, setDeleting] = useState<string | null>(null);
   useEffect(() => {
     const field = kind === 'families' ? 'husbandName' : kind === 'sitters' ? 'firstName' : 'name';
     return onSnapshot(query(collection(db, kind), orderBy(field), limit(500)),
@@ -49,12 +52,22 @@ export default function People() {
     try { await httpsCallable(functions, 'reviewSitter')({ sitterId: id, approve }); } catch (e) { setError(errorText(e)); }
   }
 
+  /** Families and fathers: delete the whole account. Girls: delete her card (or her account if she signed up herself). */
+  async function remove(r: Doc) {
+    setDeleting(r.id); setError(null); setInfo(null);
+    try {
+      await httpsCallable(functions, 'adminDeleteAccount')(kind === 'sitters' ? { sitterId: r.id } : { uid: r.id });
+      setInfo(`${name(kind, r)} was deleted.`); setConfirm(null);
+    } catch (e) { setError(errorText(e)); } finally { setDeleting(null); }
+  }
+
   return (
     <Page title="People" right={<Tabs value={kind} onChange={(k) => { setKind(k); setSearch(''); }} options={[
       { value: 'families', label: 'Families' }, { value: 'sitters', label: 'Girls' }, { value: 'parents', label: 'Fathers' },
     ]} />}>
       <Field label="Search" placeholder="Name, phone or neighborhood" value={search} onChangeText={setSearch} />
       <ErrorText text={error} />
+      {info ? <Txt bold color={c.teal}>✓ {info}</Txt> : null}
       <Panel title={`${shown.length} ${kind === 'families' ? 'families' : kind === 'sitters' ? 'girls' : 'fathers'}`}>
         {shown.length === 0 ? <Empty text="Nobody found." /> : shown.map((r) => {
           const st = STATUS[String(r.status)];
@@ -65,13 +78,20 @@ export default function People() {
                 {st ? <Pill text={st.text} tone={st.tone} /> : null}
               </Row>
               <Txt muted size={14}>{line(kind, r)}</Txt>
-              {kind === 'sitters' && r.status !== 'pending' ? (
-                <Row style={{ justifyContent: 'flex-start', marginTop: 4 }}>
-                  {r.status === 'approved' || r.status === 'paused'
+              <Row style={{ justifyContent: 'flex-start', marginTop: 4, gap: 8, flexWrap: 'wrap' }}>
+                {kind === 'sitters' && r.status !== 'pending' ? (
+                  r.status === 'approved' || r.status === 'paused'
                     ? <Btn small kind="ghost" title="Block" onPress={() => setGirl(r.id, false)} />
-                    : <Btn small kind="ok" title="Approve" onPress={() => setGirl(r.id, true)} />}
-                </Row>
-              ) : null}
+                    : <Btn small kind="ok" title="Approve" onPress={() => setGirl(r.id, true)} />
+                ) : null}
+                {confirm === r.id ? (
+                  <>
+                    <Txt size={14} bold color={c.bad}>Delete {name(kind, r)} forever?</Txt>
+                    <Btn small kind="danger" title="Yes, delete" onPress={() => remove(r)} busy={deleting === r.id} />
+                    <Btn small kind="ghost" title="No" onPress={() => setConfirm(null)} />
+                  </>
+                ) : <Btn small kind="ghost" title="Delete" onPress={() => { setConfirm(r.id); setInfo(null); }} />}
+              </Row>
             </View>
           );
         })}

@@ -12,6 +12,7 @@
  */
 import { initializeApp } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
+import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import { HttpsError, onCall, onRequest, CallableRequest } from "firebase-functions/v2/https";
@@ -843,6 +844,81 @@ export const devTick = onRequest({ secrets: [STRIPE_KEY] }, async (req, res) => 
 });
 
 // ---------- admin ----------
+// ---------- deleting accounts ----------
+
+const ACTIVE = ["open", "accepted", "arrived"];
+
+/** Stop if this account still has bookings or jobs in progress, or pay waiting for her bank. */
+async function assertNothingPending(uid: string): Promise<void> {
+  const fam = await db.collection("jobs").where("familyId", "==", uid).where("status", "in", ACTIVE).limit(1).get();
+  if (!fam.empty) throw new HttpsError("failed-precondition", "There are bookings that are still open. Cancel them, or wait until they are finished, then delete the account.");
+  const mine = await db.collection("jobs").where("parentId", "==", uid).limit(500).get();
+  if (mine.docs.some((d) => ["accepted", "arrived"].includes(d.data().status))) {
+    throw new HttpsError("failed-precondition", "There are babysitting jobs coming up. Finish them first, then delete the account.");
+  }
+  if (mine.docs.some((d) => d.data().payout?.status === "waiting_for_bank")) {
+    throw new HttpsError("failed-precondition", "There is pay waiting to be sent. Connect a bank to receive it first, then delete the account.");
+  }
+}
+
+/** Delete in groups of up to 400 (Firestore's batch limit is 500). */
+async function deleteRefs(refs: FirebaseFirestore.DocumentReference[]): Promise<void> {
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = db.batch();
+    refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+    await batch.commit();
+  }
+}
+
+/**
+ * Erase an account: its profile, its babysitter cards, open job offers, alerts, ID photos
+ * and the sign-in itself. Past bookings stay (they are payment records) but no longer link to a profile.
+ */
+async function eraseAccount(uid: string): Promise<void> {
+  if (await isAdmin(uid)) throw new HttpsError("failed-precondition", "Admin accounts can't be deleted here.");
+  await assertNothingPending(uid);
+  const [sitters, offers, alerts] = await Promise.all([
+    db.collection("sitters").where("parentId", "==", uid).get(),
+    db.collection("offers").where("parentId", "==", uid).where("status", "==", "sent").get(),
+    db.collection("notifications").where("uid", "==", uid).get(),
+  ]);
+  await deleteRefs([
+    db.doc(`users/${uid}`), db.doc(`families/${uid}`), db.doc(`parents/${uid}`),
+    ...sitters.docs.map((d) => d.ref), ...offers.docs.map((d) => d.ref), ...alerts.docs.map((d) => d.ref),
+  ]);
+  await getStorage().bucket().deleteFiles({ prefix: `ids/${uid}/` }).catch((e) => logger.warn("Could not delete ID photos", e));
+  await getAuth().deleteUser(uid).catch((e) => { if (e?.code !== "auth/user-not-found") throw e; });
+  logger.info("Account deleted", { uid });
+}
+
+/** Someone deletes their own account (from their settings). */
+export const deleteMyAccount = onCall(async (req: CallableRequest) => {
+  const uid = requireAuth(req);
+  await rateLimit(uid, "deleteMyAccount", 5, 3600e3);
+  await eraseAccount(uid);
+  return { ok: true };
+});
+
+/** The admin deletes an account (uid), or one girl's babysitter card signed up by her father (sitterId). */
+export const adminDeleteAccount = onCall(async (req: CallableRequest<{ uid?: string; sitterId?: string }>) => {
+  await requireAdmin(req);
+  const { uid, sitterId } = req.data ?? {};
+  if (typeof sitterId === "string" && sitterId) {
+    const ref = db.doc(`sitters/${sitterId}`);
+    const s = (await ref.get()).data();
+    if (!s) throw new HttpsError("not-found", "Babysitter not found.");
+    if (s.selfManaged) { await eraseAccount(s.parentId); return { ok: true }; }
+    const busy = await db.collection("jobs").where("sitterId", "==", sitterId).where("status", "in", ["accepted", "arrived"]).limit(1).get();
+    if (!busy.empty) throw new HttpsError("failed-precondition", "She has jobs coming up. Finish or cancel them first.");
+    const offers = await db.collection("offers").where("sitterId", "==", sitterId).where("status", "==", "sent").get();
+    await deleteRefs([ref, ...offers.docs.map((d) => d.ref)]);
+    return { ok: true };
+  }
+  if (typeof uid !== "string" || !uid) throw new HttpsError("invalid-argument", "Missing account.");
+  await eraseAccount(uid);
+  return { ok: true };
+});
+
 export const reviewFamily = onCall(async (req: CallableRequest<{ familyId: string; approve: boolean; note?: string }>) => {
   await requireAdmin(req);
   const { familyId, approve } = req.data ?? ({} as { familyId: string; approve: boolean });

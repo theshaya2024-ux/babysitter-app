@@ -170,6 +170,7 @@ export default function ParentHome() {
       <Section title="Account settings">
         <ListGroup>
           <ListRow title="Your details" subtitle="Name, phone and address" onPress={() => router.push('/parent/profile')} />
+          <ListRow title="Delete account" subtitle="Remove your account and details" onPress={() => router.push('/delete-account')} />
           <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
         </ListGroup>
       </Section>

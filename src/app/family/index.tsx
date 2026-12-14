@@ -144,6 +144,7 @@ export default function FamilyHome() {
         <ListGroup>
           <ListRow title="Family details" subtitle="Names, phone, address and IDs" onPress={() => router.push('/family/profile')} />
           {family.card ? <ListRow title="Payment card" subtitle={`${cap(family.card.brand)} ···· ${family.card.last4}`} onPress={addCard} /> : null}
+          <ListRow title="Delete account" subtitle="Remove your account and details" onPress={() => router.push('/delete-account')} />
           <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
         </ListGroup>
       </Section>

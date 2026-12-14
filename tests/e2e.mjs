@@ -263,6 +263,27 @@ await riv.call('startPayoutSetup', {});
 ok((await adb.doc(`jobs/${j6.jobId}`).get()).data().payout.status === 'sent', 'connected her own bank: pay sent to her');
 ok((await alertsFor(riv.uid)).some((a) => a.title === 'Pay sent' && /your job/.test(a.body)), 'Rivky alerted: pay sent');
 
+console.log('12b. Deleting accounts');
+{ const adminAuth = require('firebase-admin/auth').getAuth();
+  const gone = await client('gone@test.com');
+  await adb.doc(`users/${gone.uid}`).set({ role: 'family', name: 'Gone' });
+  await adb.doc(`families/${gone.uid}`).set({ husbandName: 'Gone', status: 'incomplete' });
+  await adb.collection('notifications').add({ uid: gone.uid, title: 'x', read: false });
+  await adb.collection('jobs').doc('del-test-open').set({ familyId: gone.uid, status: 'open' });
+  await denied(gone.call('deleteMyAccount', {}), 'cannot delete an account while a booking is still open', /open|precondition/i);
+  await adb.doc('jobs/del-test-open').update({ status: 'cancelled' });
+  await denied(gone.call('adminDeleteAccount', { uid: fam.uid }), 'hacker test: only the admin can delete other accounts', /admin|permission/i);
+  await gone.call('deleteMyAccount', {});
+  ok(!(await adb.doc(`families/${gone.uid}`).get()).exists && !(await adb.doc(`users/${gone.uid}`).get()).exists, 'family deleted her own account: details gone');
+  ok((await adb.collection('notifications').where('uid', '==', gone.uid).get()).empty, 'her alerts are gone too');
+  ok(await adminAuth.getUser(gone.uid).then(() => false, () => true), 'her sign-in is gone');
+  ok((await adb.doc('jobs/del-test-open').get()).exists, 'past bookings are kept as records');
+  await adm.call('adminDeleteAccount', { sitterId: s2.id });
+  ok(!(await adb.doc(`sitters/${s2.id}`).get()).exists, 'admin removed one girl’s card');
+  ok((await adb.doc(`parents/${dad.uid}`).get()).exists, 'her father’s account stays');
+  await denied(adm.call('adminDeleteAccount', { uid: adm.uid }), 'an admin account cannot be deleted this way', /admin|precondition/i);
+}
+
 console.log('13. Flood protection');
 { let blocked = false;
   for (let i = 0; i < 45 && !blocked; i++) { const r = await gateway({ phone: '7185558888', text: 'hi' }); if (r.status === 429) blocked = true; }

@@ -146,6 +146,7 @@ export default function SitterHome() {
       <Section title="Profile and availability">
         <ListGroup>
           <ListRow title="My settings" subtitle="Availability, pay, walking distance and photo ID" onPress={() => router.push('/sitter/profile')} />
+          <ListRow title="Delete account" subtitle="Remove your account and details" onPress={() => router.push('/delete-account')} />
           <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
         </ListGroup>
       </Section>

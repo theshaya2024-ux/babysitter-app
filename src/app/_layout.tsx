@@ -13,11 +13,11 @@ import { colors } from '@/ui/theme';
 
 const TITLES: Record<string, string> = {
   index: 'Babysitkinder.com', 'sign-in': 'Sign in', 'sign-up': 'Sign up', 'family/index': 'My family', 'family/profile': 'Family details',
-  'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings',
+  'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings', 'delete-account': 'Delete account',
 };
 
 /** Private pages: someone who is not signed in is sent to the welcome page. */
-const PRIVATE = ['family', 'parent', 'sitter'];
+const PRIVATE = ['family', 'parent', 'sitter', 'delete-account'];
 function SignInGuard() {
   const { loading, user } = useSession();
   const segments = useSegments();
@@ -49,7 +49,7 @@ export default function RootLayout() {
       <SessionProvider>
         <SignInGuard />
         <StatusBar style="light" />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, gestureEnabled: true, fullScreenGestureEnabled: true, animation: 'slide_from_right' }}>
           {Object.entries(TITLES).map(([name, title]) => <Stack.Screen key={name} name={name} options={{ title }} />)}
         </Stack>
       </SessionProvider>
