@@ -77,7 +77,7 @@ export default function Daughter() {
 
   return (
     <Screen title={id ? firstName || 'Daughter' : first ? 'Add your first daughter' : 'Add a daughter'}
-      onBack={canStartOver ? () => setStartOver(true) : undefined}>
+      onBack={canStartOver ? () => setStartOver(true) : undefined} onHome={canStartOver ? () => setStartOver(true) : undefined}>
       <Field label="Her first name" value={firstName} onChangeText={setFirstName} />
       <Stepper label="Age" value={age} onChange={setAge} min={14} max={25} />
       <Choice<Channel> label="How should she get job alerts?" value={channel} onChange={setChannel} options={[

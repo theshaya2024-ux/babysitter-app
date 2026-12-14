@@ -107,7 +107,7 @@ export default function SitterProfile() {
 
   return (
     <Screen title={exists ? 'My settings' : 'Your babysitter profile'} subtitle={exists ? 'Your availability, pay and walking distance.' : undefined}
-      onBack={exists ? undefined : () => setStartOver(true)}>
+      onBack={exists ? undefined : () => setStartOver(true)} onHome={exists ? undefined : () => setStartOver(true)}>
       {!exists && <P muted>For babysitters 18 and older. Jobs come to you, and your pay goes straight to your own bank account.</P>}
 
       {exists && (status === 'approved' || status === 'paused') && (

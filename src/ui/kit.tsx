@@ -13,11 +13,20 @@ import { bodyFont, colors, fonts, maxWidth, radius, shadow, space, type } from '
  * A page: the evergreen band on top with the title on it, then a cream sheet with the content.
  * `home` hides the back arrow; `tall` makes the band bigger (welcome page).
  * `onBack` shows the back arrow even when there is no page to go back to, and runs instead of going back.
+ * Tapping the Babysitkinder.com logo asks, then goes to the start page; `onHome` runs instead (e.g. "Start over").
  */
-export function Screen({ children, title, subtitle, home, tall, scroll = true, onBack }: {
-  children: ReactNode; title?: ReactNode; subtitle?: ReactNode; home?: boolean; tall?: boolean; scroll?: boolean; onBack?: () => void;
+export function Screen({ children, title, subtitle, home, tall, scroll = true, onBack, onHome }: {
+  children: ReactNode; title?: ReactNode; subtitle?: ReactNode; home?: boolean; tall?: boolean; scroll?: boolean; onBack?: () => void; onHome?: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const [askHome, setAskHome] = useState(false);
+  const showBack = !home && Boolean(onBack || router.canGoBack());
+  const brand = (
+    <View style={s.brandRow}>
+      <View style={s.brandMark}><Text style={s.brandMarkText}>B</Text></View>
+      <Text style={s.brand}>Babysitkinder.com</Text>
+    </View>
+  );
   const sceneH = (tall ? 330 : title ? (subtitle ? 240 : 208) : 120) + insets.top;
   const content = (
     <>
@@ -25,16 +34,17 @@ export function Screen({ children, title, subtitle, home, tall, scroll = true, o
         <View style={StyleSheet.absoluteFill}><Scene height={sceneH} /></View>
         <View style={[s.heroInner, { paddingTop: insets.top + 12 }]}>
           <View style={s.heroTop}>
-            {!home && (onBack || router.canGoBack()) ? (
+            {showBack && (
               <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack ?? (() => router.back())} hitSlop={8}
                 style={({ pressed }) => [s.back, pressed && s.btnPressed]}>
                 <Text style={s.backText}>‹</Text>
               </Pressable>
-            ) : (
-              <View style={s.brandRow}>
-                <View style={s.brandMark}><Text style={s.brandMarkText}>B</Text></View>
-                <Text style={s.brand}>Babysitkinder.com</Text>
-              </View>
+            )}
+            {home ? brand : (
+              <Pressable accessibilityRole="link" accessibilityLabel="Babysitkinder.com, go to the start page" hitSlop={6}
+                onPress={onHome ?? (() => setAskHome(true))} style={({ pressed }) => [pressed && s.btnPressed]}>
+                {brand}
+              </Pressable>
             )}
           </View>
           {title ? <Text style={[s.title, tall && s.titleTall]} accessibilityRole="header">{title}</Text> : null}
@@ -47,6 +57,18 @@ export function Screen({ children, title, subtitle, home, tall, scroll = true, o
   return (
     <SafeAreaView style={s.screen} edges={['bottom', 'left', 'right']}>
       {scroll ? <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">{content}</ScrollView> : content}
+      {askHome && (
+        <Modal transparent animationType="none" visible onRequestClose={() => setAskHome(false)}>
+          <View style={s.dialogBackdrop}>
+            <Card style={s.dialog}>
+              <H2>Go back to the start page?</H2>
+              <P muted>Are you sure? Anything you haven’t saved on this page will be deleted.</P>
+              <Button kind="danger" title="Yes, go to the start" onPress={() => { setAskHome(false); router.replace('/'); }} />
+              <Button kind="ghost" title="Stay here" onPress={() => setAskHome(false)} />
+            </Card>
+          </View>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 }
@@ -378,7 +400,9 @@ const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.deep },
   scroll: { flexGrow: 1, backgroundColor: colors.bg },
   heroInner: { flex: 1, paddingHorizontal: 20, paddingBottom: 44, gap: 12, width: '100%', maxWidth: maxWidth + 40, alignSelf: 'center' },
-  heroTop: { flexDirection: 'row', alignItems: 'center', minHeight: 40, marginBottom: 2 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 40, marginBottom: 2 },
+  dialogBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  dialog: { width: '100%', maxWidth: 420, gap: 12, backgroundColor: colors.panel },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   brandMark: { width: 28, height: 28, borderRadius: 8, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
   brandMarkText: { fontFamily: fonts.display, color: colors.deepDeep, fontSize: 18, lineHeight: 22 },
