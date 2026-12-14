@@ -1,0 +1,13 @@
+{
+  "projects": {
+    "default": "babysitter-com"
+  },
+  "targets": {
+    "babysitter-com": {
+      "hosting": {
+        "public": ["babysitter-com"],
+        "admin": ["babysitter-com-admin"]
+      }
+    }
+  }
+}

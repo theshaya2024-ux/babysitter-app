@@ -13,6 +13,19 @@ The server side runs on **Firebase** (Google).
 6. **Project settings → Your apps → Web (</>)** → register → copy the values into a new file `.env`
    (copy `.env.example` and fill it in).
 
+## 2a. Easiest: GitHub puts the websites online for you
+
+The project `babysitter-com` is already filled in (`.firebaserc`, and the connection values in `.github/workflows/deploy-web.yml`).
+
+1. Firebase console → ⚙️ **Project settings → Service accounts → Generate new private key**. A file downloads.
+2. GitHub → this repository → **Settings → Secrets and variables → Actions → New repository secret**.
+   Name: `FIREBASE_SERVICE_ACCOUNT`. Value: open the downloaded file in Notepad, copy everything, paste. Save.
+   Then delete the downloaded file from your computer.
+3. GitHub → **Actions → Deploy websites → Run workflow**. After every change pushed to `main` it runs by itself.
+
+Free (Spark) plan: this puts both websites and the database rules online. When you move to Blaze,
+change `DEPLOY_ONLY` in the workflow to `hosting,firestore:rules,firestore:indexes,storage,functions` and add the secrets below.
+
 ## 2. Install and deploy (on a computer with Node 22)
 
 ```bash
