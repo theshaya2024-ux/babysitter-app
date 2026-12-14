@@ -1,0 +1,57 @@
+# Connect babysitkinder.com: app on babysitkinder.com (+ www → redirect), admin on admin.babysitkinder.com.
+# Adds the domains to Firebase Hosting and to the sign-in allowed list, then prints the DNS records
+# to type in at the domain company. Safe to run again (it just shows the current state).
+# Run by hand: Actions → Connect domain → Run workflow.
+name: Connect domain
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  connect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Connect
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" --quiet
+          rm -f "$RUNNER_TEMP/sa.json"
+          T=$(gcloud auth print-access-token)
+          P=babysitter-com
+          H="https://firebasehosting.googleapis.com/v1beta1/projects/$P/sites"
+          api() { curl -sS -H "Authorization: Bearer $T" -H "Content-Type: application/json" -H "x-goog-user-project: $P" "$@"; }
+
+          add() { # site domain [redirect-target]
+            BODY='{}'; [ -n "$3" ] && BODY="{\"redirectTarget\":\"$3\"}"
+            echo "== adding $2 to site $1"
+            api -X POST "$H/$1/customDomains?customDomainId=$2" -d "$BODY" | jq -c '{error: .error.message} // .' | cut -c1-300
+          }
+          add babysitter-com babysitkinder.com
+          add babysitter-com www.babysitkinder.com babysitkinder.com
+          add babysitter-com-admin admin.babysitkinder.com
+
+          echo "== allowing sign-in on the new addresses"
+          CUR=$(api "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/config" | jq -c '.authorizedDomains')
+          echo "now: $CUR"
+          NEW=$(echo "$CUR" | jq -c '. + ["babysitkinder.com","www.babysitkinder.com","admin.babysitkinder.com"] | unique')
+          api -X PATCH "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/config?updateMask=authorizedDomains" \
+            -d "{\"authorizedDomains\": $NEW}" | jq -c '.authorizedDomains // .error.message'
+
+          sleep 30
+          echo
+          echo "################ DNS RECORDS TO ADD ################"
+          for pair in babysitter-com:babysitkinder.com babysitter-com:www.babysitkinder.com babysitter-com-admin:admin.babysitkinder.com; do
+            S=${pair%%:*}; D=${pair#*:}
+            R=$(api "$H/$S/customDomains/$D")
+            echo "--- $D  (status: $(echo "$R" | jq -r '.hostState // "?"') / $(echo "$R" | jq -r '.ownershipState // "?"') / cert: $(echo "$R" | jq -r '.cert.state // "?"'))"
+            echo "$R" | jq -r '.requiredDnsUpdates.desired[]?.records[]? | select(.requiredAction=="ADD") | "ADD    \(.type)\t\(.domainName)\t\(.rdata)"'
+            echo "$R" | jq -r '.requiredDnsUpdates.desired[]?.records[]? | select(.requiredAction=="REMOVE") | "REMOVE \(.type)\t\(.domainName)\t\(.rdata)"'
+            echo "$R" | jq -r '.issues[]?.message // empty' | sed 's/^/note: /'
+          done
+          echo "####################################################"
