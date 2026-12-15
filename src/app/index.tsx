@@ -99,7 +99,7 @@ function Landing({ title, subtitle, under18, children }: { title: string; subtit
             </Card>
           </View>
 
-          <Text style={s.footer}>© {new Date().getFullYear()} Babysitkinder.com · Terms · Privacy</Text>
+          <Text style={s.footer}>© {new Date().getFullYear()} Babysitkinder.com · <Text style={s.footerLink} accessibilityRole="link" onPress={() => router.push('/terms')}>Terms of Use & Privacy</Text></Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -206,4 +206,5 @@ const s = StyleSheet.create({
   orLine: { flex: 1, height: 1, backgroundColor: colors.line },
   orText: { fontFamily: fonts.semi, fontSize: 14, color: colors.muted },
   footer: { fontFamily: fonts.body, fontSize: 13, color: colors.faint, textAlign: 'center' },
+  footerLink: { textDecorationLine: 'underline', color: colors.muted },
 });

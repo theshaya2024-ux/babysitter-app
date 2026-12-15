@@ -14,7 +14,7 @@ import { colors } from '@/ui/theme';
 
 const TITLES: Record<string, string> = {
   index: 'Babysitkinder.com', 'sign-in': 'Sign in', 'sign-up': 'Sign up', 'family/index': 'My family', 'family/profile': 'Family details',
-  'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings', 'delete-account': 'Delete account',
+  'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings', 'delete-account': 'Delete account', terms: 'Terms of Use',
 };
 
 /** Private pages: someone who is not signed in is sent to the welcome page. */

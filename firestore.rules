@@ -29,7 +29,8 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isMe(uid) || isAdmin();
       allow create: if isMe(uid) && request.resource.data.role in ['family', 'parent', 'sitter']
-        && newKeysOnly(['role', 'name', 'phone', 'createdAt']) && str(request.resource.data.name, 80);
+        && newKeysOnly(['role', 'name', 'phone', 'createdAt', 'termsVersion', 'termsAcceptedAt']) && str(request.resource.data.name, 80)
+        && str(request.resource.data.get('termsVersion', ''), 20);
       allow update: if isMe(uid) && onlyChanges(['name', 'phone', 'pushTokens']) && str(request.resource.data.name, 80)
         && (!('pushTokens' in request.resource.data) || (request.resource.data.pushTokens is list && request.resource.data.pushTokens.size() <= 10));
     }

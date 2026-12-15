@@ -68,7 +68,7 @@ await step(dad, 'father', 'sign up', async () => {
   await fill(dad, 'Your full name', 'Robot Test'); await fill(dad, 'Phone number', '718-555-0710');
   await fill(dad, 'Home address', '1400 52nd St, Brooklyn');
   await fill(dad, 'Email', emails.dad); await fill(dad, 'Password', 'secret123x');
-  await btn(dad, 'Create account').click();
+  await dad.getByRole('checkbox').filter({ hasText: 'I have read and agree' }).click(); await btn(dad, 'Create account').click();
   await see(dad, 'Add your first daughter');
 });
 await step(dad, 'father', 'add daughter', async () => {
@@ -90,7 +90,7 @@ await step(sit, 'sitter', 'sign up', async () => {
   await fill(sit, 'Your full name', 'Robot Sitter'); await fill(sit, 'Phone number', '718-555-0720');
   await fill(sit, 'Home address', '1350 49th St, Brooklyn');
   await fill(sit, 'Email', emails.sit); await fill(sit, 'Password', 'secret123x');
-  await btn(sit, 'Create account').click();
+  await sit.getByRole('checkbox').filter({ hasText: 'I have read and agree' }).click(); await btn(sit, 'Create account').click();
   await see(sit, 'Your babysitter profile');
 });
 await step(sit, 'sitter', 'upload ID', async () => {

@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { auth, db } from '@/lib/firebase';
 import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, Role, useSession } from '@/lib/session';
+import { TERMS_VERSION } from '@/lib/terms';
 import { Button, Card, ErrorText, Field, P, Screen, Select } from '@/ui/kit';
 import { Step } from '@/ui/steps';
 import { colors, fonts, radius, space } from '@/ui/theme';
@@ -18,7 +19,7 @@ const ROLES: { value: Role; label: string; note: string; icon: string }[] = [
   { value: 'sitter', label: 'A babysitter, 18 or older', note: 'Find babysitting jobs within walking distance.', icon: '★' },
 ];
 
-type FieldKey = 'name' | 'husband' | 'wife' | 'phone' | 'address' | 'email' | 'password';
+type FieldKey = 'name' | 'husband' | 'wife' | 'phone' | 'address' | 'email' | 'password' | 'terms';
 
 /**
  * Create an account, in 5 clear steps. Everyone gives their name(s), phone and address here.
@@ -37,6 +38,7 @@ export default function SignUp() {
   const [neighborhood, setNeighborhood] = useState<string>(NEIGHBORHOOD_NAMES[0]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [agreeTerms, setAgreeTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errs, setErrs] = useState<Partial<Record<FieldKey, string>>>({});
@@ -59,6 +61,7 @@ export default function SignUp() {
     if (digits < 10) e.phone = digits === 0 ? 'Please type your phone number.' : 'This number looks too short. Use all 10 digits, like 718 555 0123.';
     if (!address.trim()) e.address = 'Please type your home address (street and number).';
     if (!email.trim()) e.email = 'Please type your email address.';
+    if (!agreeTerms) e.terms = 'Please read the Terms of Use and tick the box to agree.';
     if (password.length < 8) e.password = password ? `Your password needs at least 8 characters (now ${password.length}).` : 'Please choose a password (at least 8 characters).';
     return e;
   }
@@ -89,7 +92,7 @@ export default function SignUp() {
       };
       const base = { phone: phone.trim(), email: email.trim(), address: address.trim(), neighborhood, updatedAt: serverTimestamp() };
       const mainName = family ? husband.trim() : name.trim();
-      await save(doc(db, 'users', uid), { role, name: mainName, phone: phone.trim(), createdAt: serverTimestamp() });
+      await save(doc(db, 'users', uid), { role, name: mainName, phone: phone.trim(), createdAt: serverTimestamp(), termsVersion: TERMS_VERSION, termsAcceptedAt: serverTimestamp() });
       if (family) {
         const last = husband.trim().split(/\s+/).slice(-1)[0] ?? '';
         await save(doc(db, 'families', uid), {
@@ -165,9 +168,22 @@ export default function SignUp() {
           <P muted>You can look around right away. Before your first booking you’ll add both IDs (husband and wife) and a card.</P>
         </Card>
       )}
+      <Card style={{ gap: 10 }}>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreeTerms }}
+          onPress={() => { setAgreeTerms(!agreeTerms); if (errs.terms) setErrs((e) => ({ ...e, terms: undefined })); }}
+          style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+          <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: agreeTerms ? colors.ok : errs.terms ? colors.bad : colors.lineStrong, backgroundColor: agreeTerms ? colors.ok : colors.panel, alignItems: 'center', justifyContent: 'center' }}>
+            {agreeTerms ? <Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text> : null}
+          </View>
+          <Text style={{ flex: 1, color: colors.text, lineHeight: 22, fontFamily: fonts.semi, fontSize: 15 }}>
+            I have read and agree to the Terms of Use. I understand Babysitkinder.com only helps find babysitters and is not responsible for anything that happens.
+          </Text>
+        </Pressable>
+        <Button kind="outline" title="Read the Terms of Use" onPress={() => router.push('/terms')} />
+        <ErrorText text={errs.terms ?? null} />
+      </Card>
       <ErrorText text={error} />
       <Button title="Create account" onPress={go} busy={busy} size="lg" />
-      <P muted style={{ textAlign: 'center' }}>By signing up you agree to the terms of use and privacy policy.</P>
     </Screen>
   );
 }
