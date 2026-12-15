@@ -2,7 +2,7 @@ import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, In
 import { Slot, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -57,9 +57,35 @@ function SignIn() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [wait, setWait] = useState(0); // seconds before another reset email may be asked for
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
   async function go() {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setInfo(null);
     try { await signInWithEmailAndPassword(auth, email.trim(), password); } catch (e) { setError(errorText(e)); setBusy(false); }
+  }
+
+  /** Email a link to pick a new password (same as in the main app). */
+  async function forgot() {
+    if (wait > 0 || resetBusy) return;
+    const to = email.trim();
+    if (!to) { setInfo(null); setError('Type your email above first, then tap “Forgot password?”.'); return; }
+    setResetBusy(true); setError(null); setInfo(null);
+    try {
+      await sendPasswordResetEmail(auth, to);
+      setInfo(`If an account uses ${to}, a link to pick a new password is on its way. It can take a few minutes, so please check your Spam or Junk folder too.`);
+      setWait(60);
+    } catch (e) {
+      setError(errorText(e));
+      if ((e as { code?: string })?.code === 'auth/too-many-requests') setWait(60);
+    } finally { setResetBusy(false); }
   }
   return (
     <Center>
@@ -69,7 +95,9 @@ function SignIn() {
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
       <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry onSubmitEditing={go} />
       <ErrorText text={error} />
+      {info ? <View style={s.info}><Txt>{info}</Txt></View> : null}
       <Btn title="Sign in" onPress={go} busy={busy} />
+      <Btn kind="ghost" title={wait > 0 ? `Send the link again in ${wait}s` : 'Forgot password?'} onPress={forgot} busy={resetBusy} />
     </Center>
   );
 }
@@ -128,6 +156,7 @@ function Shell() {
 }
 
 const s = StyleSheet.create({
+  info: { backgroundColor: c.tealSoft, borderRadius: 12, padding: 14, alignSelf: 'stretch' },
   center: { flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center', padding: 20 },
   centerBox: { width: '100%', maxWidth: 380, gap: 14, backgroundColor: c.panel, borderRadius: 20, borderWidth: 1, borderColor: c.line, padding: 24 },
   logo: { width: 52, height: 52, borderRadius: 16, backgroundColor: c.coral, alignItems: 'center', justifyContent: 'center' },
