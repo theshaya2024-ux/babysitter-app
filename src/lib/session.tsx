@@ -16,13 +16,25 @@ interface Session {
   isAdmin: boolean;
   refresh: () => Promise<void>;
   logOut: () => Promise<void>;
-  /** True after the app found that this account was deleted (for example by the admin). */
-  accountRemoved: boolean;
+  /**
+   * 'sure': the app found that this account was deleted (for example by the admin).
+   * 'maybe': the app opened and the person was signed out without asking (deleted, or signed out elsewhere).
+   */
+  accountRemoved: false | 'sure' | 'maybe';
   dismissRemoved: () => void;
 }
 
 /** Errors that mean the account no longer exists or may not be used. */
 const GONE = ['auth/user-not-found', 'auth/user-token-expired', 'auth/user-disabled', 'auth/invalid-user-token'];
+
+/** Remembers on this device that someone is signed in, so a sign-out we didn't ask for can be noticed. */
+const SIGNED_IN = 'bk-signed-in';
+function remember(on: boolean) {
+  try { if (on) globalThis.localStorage?.setItem(SIGNED_IN, '1'); else globalThis.localStorage?.removeItem(SIGNED_IN); } catch { /* storage blocked */ }
+}
+function remembered(): boolean {
+  try { return globalThis.localStorage?.getItem(SIGNED_IN) === '1'; } catch { return false; }
+}
 
 const Ctx = createContext<Session>({
   loading: true, user: null, role: null, isAdmin: false, refresh: async () => {}, logOut: async () => {},
@@ -34,7 +46,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [accountRemoved, setAccountRemoved] = useState(false);
+  const [accountRemoved, setAccountRemoved] = useState<false | 'sure' | 'maybe'>(false);
 
   async function load(u: User | null) {
     if (!u) { setRole(null); setIsAdmin(false); return; }
@@ -47,11 +59,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (userDoc?.exists()) void registerForAlerts(u.uid);
   }
 
-  useEffect(() => onAuthStateChanged(auth, async (u) => {
-    setUser(u);
-    await load(u);
-    setLoading(false);
-  }), []);
+  useEffect(() => {
+    let first = true;
+    return onAuthStateChanged(auth, async (u) => {
+      // Opening the app: someone was signed in here last time, but now isn't, and nobody tapped "Sign out".
+      if (first && !u && remembered()) setAccountRemoved('maybe');
+      first = false;
+      remember(Boolean(u));
+      setUser(u);
+      await load(u);
+      setLoading(false);
+    });
+  }, []);
 
   // Check that the account still exists: when the app opens, when it comes back to the front,
   // and every minute while it is open. If it was deleted, sign out and say so.
@@ -66,7 +85,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         const code = (e as { code?: string })?.code ?? '';
         if (GONE.includes(code)) {
-          setAccountRemoved(true);
+          setAccountRemoved('sure');
           await signOut(auth).catch(() => {});
         } else logError('account-check', e); // e.g. no internet: try again later
       }
@@ -81,7 +100,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{
       loading, user, role, isAdmin,
       refresh: () => load(auth.currentUser),
-      logOut: () => signOut(auth),
+      logOut: () => { remember(false); return signOut(auth); },
       accountRemoved, dismissRemoved: () => setAccountRemoved(false),
     }}>
       {children}

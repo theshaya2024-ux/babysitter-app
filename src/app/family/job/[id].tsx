@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { useEffect, useState } from 'react';
@@ -30,7 +30,10 @@ export default function FamilyJob() {
   const [reporting, setReporting] = useState(false);
   const [note, setNote] = useState('');
 
-  useEffect(() => onSnapshot(doc(db, 'jobs', id), (s) => setJob((s.data() as Job) ?? null), (e) => setError(errorText(e))), [id]);
+  const [missing, setMissing] = useState(false);
+  // A wrong or old link: the booking doesn't exist, or it isn't this family's (the database then refuses).
+  useEffect(() => onSnapshot(doc(db, 'jobs', id), (s) => { setJob((s.data() as Job) ?? null); setMissing(!s.exists()); },
+    (e) => { if ((e as { code?: string }).code === 'permission-denied') setMissing(true); else setError(errorText(e)); }), [id]);
 
   async function call(name: string, extra: object = {}) {
     setBusy(name); setError(null);
@@ -38,6 +41,12 @@ export default function FamilyJob() {
     catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   }
 
+  if (missing) return (
+    <Screen title="Booking not found">
+      <P>We couldn’t find this booking. The link may be old or wrong.</P>
+      <Button title="Back to my home page" onPress={() => router.replace('/family')} />
+    </Screen>
+  );
   if (!job) return <Screen>{error ? <ErrorText text={error} /> : <Loading />}</Screen>;
   const st = JOB_STATUS[job.status] ?? { text: job.status, tone: 'muted' as const };
   const active = job.status === 'accepted' || job.status === 'arrived';

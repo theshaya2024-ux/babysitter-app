@@ -1,13 +1,27 @@
 import Constants from 'expo-constants';
 import { Redirect, router } from 'expo-router';
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSession } from '@/lib/session';
 import { Button, Eyebrow, Loading, P, Screen } from '@/ui/kit';
 import { Scene } from '@/ui/scene';
+import { StartOverDialog } from '@/ui/start-over';
 import { colors, fonts, radius } from '@/ui/theme';
+
+/** The sign-up broke halfway: let the person remove the half-made account and use the same email again. */
+function Unfinished({ onSignOut }: { onSignOut: () => void }) {
+  const [ask, setAsk] = useState(false);
+  return (
+    <Screen title="Almost there">
+      <P>Your account was made, but the sign-up didn’t finish. Tap “Start over” to sign up again (you can use the same email).</P>
+      <Button title="Start over" onPress={() => setAsk(true)} />
+      <Button kind="ghost" title="Sign out" onPress={onSignOut} />
+      <StartOverDialog open={ask} onClose={() => setAsk(false)} />
+    </Screen>
+  );
+}
 
 /** Welcome page: two clear choices and sign-in. Signed-in people go straight to their page. */
 export default function Welcome() {
@@ -16,15 +30,8 @@ export default function Welcome() {
   if (user && role === 'family') return <Redirect href="/family" />;
   if (user && role === 'parent') return <Redirect href="/parent" />;
   if (user && role === 'sitter') return <Redirect href="/sitter" />;
-  if (user && !role) {
-    // Signed in, but the sign-up didn't finish (for example the connection dropped).
-    return (
-      <Screen title="Almost there">
-        <P>Your account was created but the sign-up didn’t finish. Please sign out and sign up again with a different email, or contact us.</P>
-        <Button title="Sign out" onPress={() => logOut()} />
-      </Screen>
-    );
-  }
+  // Signed in, but the sign-up didn't finish (for example the connection dropped).
+  if (user && !role) return <Unfinished onSignOut={() => logOut()} />;
 
   const goSignUp = (r: 'family' | 'sitter' | 'parent') => router.push({ pathname: '/sign-up', params: { role: r } });
   const sitterApp = Constants.expoConfig?.extra?.variant === 'sitter';

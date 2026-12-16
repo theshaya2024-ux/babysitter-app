@@ -14,18 +14,22 @@ import { colors } from '@/ui/theme';
 
 const TITLES: Record<string, string> = {
   index: 'Babysitkinder.com', 'sign-in': 'Sign in', 'sign-up': 'Sign up', 'family/index': 'My family', 'family/profile': 'Family details',
-  'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings', 'delete-account': 'Delete account', terms: 'Terms of Use',
+  'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings', 'delete-account': 'Delete account', terms: 'Terms of Use', '+not-found': 'Page not found',
 };
 
 /** Private pages: someone who is not signed in is sent to the welcome page. */
 const PRIVATE = ['family', 'parent', 'sitter', 'delete-account'];
+const AREAS = ['family', 'parent', 'sitter'];
 function SignInGuard() {
-  const { loading, user } = useSession();
+  const { loading, user, role } = useSession();
   const segments = useSegments();
   const top = segments[0] as string | undefined;
   useEffect(() => {
-    if (!loading && !user && top && PRIVATE.includes(top)) router.replace('/');
-  }, [loading, user, top]);
+    if (loading || !top) return;
+    if (!user && PRIVATE.includes(top)) router.replace('/');
+    // Each person stays in their own area: a family can't open babysitter pages and so on.
+    else if (user && role && AREAS.includes(top) && top !== role) router.replace(`/${role}`);
+  }, [loading, user, role, top]);
   return null;
 }
 
@@ -38,8 +42,17 @@ function AccountRemovedNotice() {
     <Modal transparent animationType="none" visible onRequestClose={ok}>
       <View style={s.backdrop}>
         <Card style={s.box}>
-          <H2>Your account has been deleted</H2>
-          <P muted>This account no longer exists, so you have been signed out. If you think this is a mistake, please contact us. You can always sign up again.</P>
+          {accountRemoved === 'sure' ? (
+            <>
+              <H2>Your account has been deleted</H2>
+              <P muted>This account no longer exists, so you have been signed out. If you think this is a mistake, please contact us. You can always sign up again.</P>
+            </>
+          ) : (
+            <>
+              <H2>You have been signed out</H2>
+              <P muted>Your account may have been deleted, or you signed out on another device. If you still have an account, just sign in again. You can always sign up again.</P>
+            </>
+          )}
           <Button title="OK" onPress={ok} />
         </Card>
       </View>
