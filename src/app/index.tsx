@@ -74,7 +74,6 @@ function Landing({ title, subtitle, under18, children }: { title: string; subtit
               </Pressable>
             </View>
             <View style={[s.headline, wide && { alignItems: 'center' }]}>
-              <View style={[s.kicker, wide && { alignSelf: 'center' }]}><View style={s.kickerDot} /><Text style={s.kickerText}>Brooklyn · Monsey · Lakewood · Five Towns</Text></View>
               <Text style={[s.title, wide && s.titleWide]} accessibilityRole="header">{title}</Text>
               <Text style={[s.subtitle, wide && { textAlign: 'center', maxWidth: 560 }]}>{subtitle}</Text>
             </View>
@@ -212,9 +211,6 @@ const s = StyleSheet.create({
   navLinkText: { fontFamily: fonts.heavy, fontSize: 15, color: colors.deep },
   navLinkArrow: { fontFamily: fonts.heavy, fontSize: 15, color: colors.deep },
   headline: { flex: 1, justifyContent: 'center', gap: 14 },
-  kicker: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(196,160,90,0.45)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
-  kickerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.gold },
-  kickerText: { fontFamily: fonts.semi, fontSize: 12, letterSpacing: 0.4, color: '#e9dcc0' },
   title: { fontFamily: fonts.display, color: '#fff', fontSize: 40, lineHeight: 46, letterSpacing: -0.4 },
   titleWide: { fontSize: 56, lineHeight: 62, textAlign: 'center', maxWidth: 760 },
   subtitle: { fontFamily: fonts.body, color: '#d9e6de', fontSize: 17, lineHeight: 25 },
