@@ -94,6 +94,9 @@ jobs:
             $F functions:secrets:set "$NAME" --data-file "$RUNNER_TEMP/v" --project "$PROJECT" --non-interactive --force
             rm -f "$RUNNER_TEMP/v"
           done
+          # Run by hand (e.g. after saving new Stripe keys): restart every server function so it
+          # picks up the newest keys. Firebase otherwise skips functions whose code didn't change.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then date -u +%s > functions/.deploy-stamp; fi
           npx --yes firebase-tools@14.27.0 deploy --only "$DEPLOY_ONLY" --project "$PROJECT" --non-interactive --force
           # Let the websites reach the server's buttons (each one still checks who is signed in).
           # Background tasks (database triggers, schedules) stay private.
