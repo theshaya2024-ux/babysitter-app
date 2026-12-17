@@ -10,7 +10,7 @@ import { getStorage } from 'firebase-admin/storage';
 const B = 'https://babysitter-com.web.app';
 const stamp = Date.now().toString(36);
 const OUT = process.env.OUT || '/tmp/shots/';
-const emails = { dad: `robot-dad-${stamp}@example.com`, sit: `robot-sit-${stamp}@example.com` };
+const emails = { dad: `robot-dad-${stamp}@example.com`, sit: `robot-sit-${stamp}@example.com`, fam: `robot-fam-${stamp}@example.com` };
 let problems = 0;
 
 initializeApp({ credential: applicationDefault(), projectId: 'babysitter-com', storageBucket: 'babysitter-com.firebasestorage.app' });
@@ -100,12 +100,35 @@ await step(sit, 'sitter', 'upload ID', async () => {
   await see(sit, '✓ Sent', 30000);
 });
 await sit.screenshot({ path: `${OUT}sitter-end.png`, fullPage: true }).catch(() => {});
+
+// ---- a family opens the Stripe page to add a card (checks the Stripe key works; nothing is charged) ----
+const fam = await page('family');
+await step(fam, 'family', 'sign up', async () => {
+  await fam.goto(B + '/sign-up?role=family'); await see(fam, 'Create your account');
+  await fill(fam, 'Husband’s full name', 'Robot Family'); await fill(fam, 'Wife’s full name', 'Robota Family');
+  await fill(fam, 'Phone number', '718-555-0730'); await fill(fam, 'Home address', '1300 50th St, Brooklyn');
+  await fill(fam, 'Email', emails.fam); await fill(fam, 'Password', 'secret123x');
+  await fam.getByRole('checkbox').filter({ hasText: 'I have read and agree' }).click(); await btn(fam, 'Create account').click();
+  await see(fam, 'Verification');
+});
+await step(fam, 'family', 'Add a card opens Stripe', async () => {
+  await btn(fam, 'Add a card').click();
+  await fam.waitForURL(/checkout\.stripe\.com/, { timeout: 30000 });
+  await fam.waitForTimeout(4000);
+  console.log('  Stripe page title:', await fam.title());
+  await fam.screenshot({ path: `${OUT}family-stripe.png`, fullPage: true });
+});
 await browser.close();
 
 // ---- clean up the pretend accounts ----
 for (const email of Object.values(emails)) {
   try {
     const u = await getAuth().getUserByEmail(email);
+    const custId = (await db.doc(`families/${u.uid}`).get()).data()?.stripeCustomerId;
+    if (custId && process.env.STRIPE_KEY) {
+      const r = await fetch(`https://api.stripe.com/v1/customers/${custId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${process.env.STRIPE_KEY}` } });
+      console.log('removed the pretend Stripe customer:', r.ok);
+    }
     const kids = await db.collection('sitters').where('parentId', '==', u.uid).get();
     await Promise.all([...kids.docs.map((d) => d.ref.delete()), ...['users', 'parents', 'families', 'sitters'].map((c) => db.doc(`${c}/${u.uid}`).delete())]);
     await getStorage().bucket().deleteFiles({ prefix: `ids/${u.uid}/` }).catch(() => {});

@@ -29,6 +29,11 @@ jobs:
         run: |
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          # The Stripe key, only to delete the robot's pretend Stripe customer afterwards (hidden in the log).
+          gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" --quiet
+          STRIPE_KEY=$(gcloud secrets versions access latest --secret STRIPE_SECRET_KEY --project babysitter-com 2>/dev/null || true)
+          if [ -n "$STRIPE_KEY" ]; then echo "::add-mask::$STRIPE_KEY"; fi
+          export STRIPE_KEY
           cd /tmp/robot && node live-check.mjs
           rm -f "$RUNNER_TEMP/sa.json"
       - name: Screenshots
