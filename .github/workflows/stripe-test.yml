@@ -1,0 +1,43 @@
+# Stripe fake-card robot: tries saving card 4242, a held-then-charged booking, a released booking,
+# a declined card and the babysitter bank page, in Stripe TEST mode with the app's real payment code.
+# Needs the Google secret STRIPE_TEST_SECRET_KEY (a sk_test_ key). Run by hand: Actions → Stripe fake-card test.
+name: Stripe fake-card test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  robot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the payment code
+        run: |
+          cd functions && npm ci --no-audit --no-fund >/dev/null && npm run build
+          npx playwright@1.49.1 install --with-deps chromium >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1 >/dev/null
+      - name: Run the fake-card robot
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" --quiet
+          STRIPE_TEST_KEY=$(gcloud secrets versions access latest --secret STRIPE_TEST_SECRET_KEY --project babysitter-com 2>/dev/null || true)
+          rm -f "$RUNNER_TEMP/sa.json"
+          if [ -n "$STRIPE_TEST_KEY" ]; then echo "::add-mask::$STRIPE_TEST_KEY"; fi
+          export STRIPE_TEST_KEY
+          mkdir -p /tmp/shots && cd functions && cp ../scripts/stripe-test.mjs . && node stripe-test.mjs
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stripe-test-screens
+          path: /tmp/shots/
+          retention-days: 3
