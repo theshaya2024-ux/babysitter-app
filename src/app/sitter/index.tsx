@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { db, functions } from '@/lib/firebase';
-import { dateLabel, dollars, timeLabel, feeNote } from '@/lib/format';
+import { dateLabel, dollars, timeLabel, feeNote, Ages, kidsLabel } from '@/lib/format';
 import { openStripeStep, useNow } from '@/lib/payments';
 import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
@@ -16,7 +16,7 @@ import { Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pill, Prog
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
 interface Me { firstName: string; status: string }
-interface Offer { id: string; walkMinutes: number; summary: { date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
+interface Offer { id: string; walkMinutes: number; summary: { date: string; startTime: string; hours: number; kids: number; ages?: Ages; area: string; sitterPerHourCents: number; sitterTotalCents: number; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
 interface Job { id: string; date: string; startTime: string; hours: number; status: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean }
 
 /** Home for a babysitter 18+: new jobs near her, her jobs, and her bank. */
@@ -88,7 +88,7 @@ export default function SitterHome() {
         {offers.map((o) => (
           <OfferCard key={o.id} area={o.summary.area}
             when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
-            where={`${o.summary.hours} hours · ${o.summary.kids} ${o.summary.kids === 1 ? 'child' : 'children'}`}
+            where={`${o.summary.hours} hours · ${kidsLabel(o.summary.kids, o.summary.ages)}`}
             pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes} note={feeNote(o.summary, 'you')}>
             <View style={{ flex: 2, minWidth: 160 }}><Button size="lg" title="Take this job" onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
             <View style={{ flex: 1, minWidth: 90 }}><Button size="lg" kind="outline" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>

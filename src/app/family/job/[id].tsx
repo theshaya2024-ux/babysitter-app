@@ -4,14 +4,14 @@ import { httpsCallable } from 'firebase/functions';
 import { useEffect, useState } from 'react';
 
 import { db, functions } from '@/lib/firebase';
-import { dateLabel, dollars, JOB_STATUS, timeLabel } from '@/lib/format';
+import { dateLabel, dollars, JOB_STATUS, timeLabel, Ages, kidsLabel } from '@/lib/format';
 import { PAYMENT_TEXT, useNow } from '@/lib/payments';
 import { errorText } from '@/lib/session';
 import { Button, Card, ErrorText, Field, H2, Loading, MoneyLine, P, Pill, Screen } from '@/ui/kit';
 import { TestBanner } from '@/ui/test-banner';
 
 interface Job {
-  date: string; startTime: string; hours: number; kids: number; status: string; offersSent: number;
+  date: string; startTime: string; hours: number; kids: number; ages?: Ages; status: string; offersSent: number;
   sitterName: string | null; isFreeBooking: boolean; sitterTotalCents: number; feeTotalCents: number; familyTotalCents: number;
   startAt: { toMillis(): number };
   payment?: { status: string; test?: boolean };
@@ -55,7 +55,7 @@ export default function FamilyJob() {
   return (
     <Screen title={dateLabel(job.date)}>
       <Pill text={st.text} tone={st.tone} />
-      <P muted>{timeLabel(job.startTime)} · {job.hours} hours · {job.kids} {job.kids === 1 ? 'child' : 'children'}</P>
+      <P muted>{timeLabel(job.startTime)} · {job.hours} hours · {kidsLabel(job.kids, job.ages)}</P>
 
       {job.status === 'open' && (
         <Card tone="lamp">

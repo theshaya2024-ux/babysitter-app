@@ -43,6 +43,8 @@ export interface JobSummary {
   startLabel: string; // "7:00 PM"
   hours: number;
   kids: number;
+  /** How many children in each age group (optional: older bookings don't have it). */
+  ages?: Ages;
   area: string; // neighborhood or cross streets, never the exact address before accepting
   sitterPerHourCents: number;
   sitterTotalCents: number;
@@ -50,6 +52,18 @@ export interface JobSummary {
   rateCents?: number;
   feeMode?: "on_top" | "included";
   isFreeBooking?: boolean;
+}
+
+/** Children's age groups the family picks when booking. Plain hyphens: texts stay in the cheap SMS alphabet. */
+export const AGE_GROUPS = [["u2", "under 2"], ["a2", "age 2-4"], ["a5", "age 5-7"], ["a8", "age 8+"]] as const;
+export type AgeKey = (typeof AGE_GROUPS)[number][0];
+export type Ages = Partial<Record<AgeKey, number>>;
+
+/** "3 children (1 under 2, 2 age 5-7)", or just "3 children" when no ages were given. */
+export function kidsLabel(kids: number, ages?: Ages): string {
+  const base = `${kids} ${kids === 1 ? "child" : "children"}`;
+  const parts = AGE_GROUPS.filter(([k]) => (ages?.[k] ?? 0) > 0).map(([k, l]) => `${ages![k]} ${l}`);
+  return parts.length ? `${base} (${parts.join(", ")})` : base;
 }
 
 /** One short sentence: does the transaction fee come out of her pay or did the family add it? */
@@ -63,7 +77,7 @@ export function feeNote(j: JobSummary): string {
 export function offerMessage(j: JobSummary, walkMinutes: number): string {
   return (
     `${BRAND}: New babysitting job ${j.dateLabel} at ${j.startLabel}, ${hoursLabel(j.hours)}. ` +
-    `${j.area}, about ${walkMinutes} minute${walkMinutes === 1 ? "" : "s"} walk. ${j.kids} ${j.kids === 1 ? "child" : "children"}. ` +
+    `${j.area}, about ${walkMinutes} minute${walkMinutes === 1 ? "" : "s"} walk. ${kidsLabel(j.kids, j.ages)}. ` +
     `Pay ${dollars(j.sitterPerHourCents)} an hour, ${dollars(j.sitterTotalCents)} total. ` +
     (feeNote(j) ? `${feeNote(j)} ` : "") +
     `Reply 1 to take it, or 0 to skip. Job number ${j.code}.`

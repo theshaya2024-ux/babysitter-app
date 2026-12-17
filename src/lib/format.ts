@@ -85,3 +85,20 @@ export const NEIGHBORHOOD_GROUPS: { title: string; options: string[] }[] = [
   { title: 'Monsey area', options: ['Monsey', 'Pomona', 'Spring Valley', 'New Square', 'Wesley Hills', 'Airmont'] },
   { title: 'New Jersey', options: ['Lakewood', 'Jackson', 'Toms River', 'Howell', 'Linden'] },
 ];
+
+/** Children's age groups the family picks when booking (keys match the server). */
+export const AGE_GROUPS = [
+  { key: 'u2', label: 'Under 2', note: 'Babies' },
+  { key: 'a2', label: '2 – 4', note: 'Toddlers' },
+  { key: 'a5', label: '5 – 7', note: 'Young kids' },
+  { key: 'a8', label: '8 and up', note: 'Older kids' },
+] as const;
+export type Ages = Partial<Record<(typeof AGE_GROUPS)[number]['key'], number>>;
+
+/** "3 children (1 under 2, 2 aged 5 – 7)", or just "3 children" for bookings without ages. */
+export function kidsLabel(kids: number, ages?: Ages): string {
+  const base = `${kids} ${kids === 1 ? 'child' : 'children'}`;
+  const parts = AGE_GROUPS.filter((g) => (ages?.[g.key] ?? 0) > 0)
+    .map((g) => `${ages![g.key]} ${g.key === 'u2' ? 'under 2' : `aged ${g.label}`}`);
+  return parts.length ? `${base} (${parts.join(', ')})` : base;
+}

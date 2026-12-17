@@ -32,3 +32,37 @@ export function TestModeSwitch() {
     </Panel>
   );
 }
+
+/** For testing: delete every booking and set the dashboard numbers back to zero. Accounts stay. */
+export function ClearBookings({ onDone }: { onDone: () => void }) {
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  async function clear() {
+    setBusy(true); setError(null); setInfo(null);
+    try {
+      const r = await httpsCallable<object, { jobs: number }>(functions, 'adminClearBookings')({ confirm: 'CLEAR' });
+      setInfo(`Cleared ${r.data.jobs} ${r.data.jobs === 1 ? 'booking' : 'bookings'}. The numbers start from zero again.`);
+      setAsk(false); onDone();
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
+
+  return (
+    <Panel title="Start fresh">
+      <Txt muted size={14}>Deletes all bookings, job offers and texts, and sets the dashboard numbers back to zero. Card holds are released. Accounts stay. Use this only while testing, before real families book.</Txt>
+      <ErrorText text={error} />
+      {info ? <Txt bold size={14}>✓ {info}</Txt> : null}
+      <Row style={{ justifyContent: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+        {ask ? (
+          <>
+            <Txt bold size={14}>Delete ALL bookings? This can’t be undone.</Txt>
+            <Btn small kind="danger" title="Yes, clear everything" onPress={clear} busy={busy} />
+            <Btn small kind="ghost" title="No" onPress={() => setAsk(false)} />
+          </>
+        ) : <Btn small kind="ghost" title="Clear test bookings" onPress={() => { setAsk(true); setInfo(null); }} />}
+      </Row>
+    </Panel>
+  );
+}

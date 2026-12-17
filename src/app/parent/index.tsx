@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { db, functions } from '@/lib/firebase';
-import { dateLabel, dollars, timeLabel, feeNote } from '@/lib/format';
+import { dateLabel, dollars, timeLabel, feeNote, Ages, kidsLabel } from '@/lib/format';
 import { openStripeStep, useNow } from '@/lib/payments';
 import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
@@ -16,7 +16,7 @@ import { Avatar, Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pi
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
 interface Sitter { id: string; firstName: string; age: number; status: string; channel: string; maxWalkMinutes: number; minRateCents: number }
-interface Offer { id: string; sitterName: string; walkMinutes: number; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
+interface Offer { id: string; sitterName: string; walkMinutes: number; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; ages?: Ages; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
 interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean; problem?: unknown; sitterChannel?: string }
 interface Payouts { accountId?: string; ready?: boolean }
 
@@ -93,7 +93,7 @@ export default function ParentHome() {
           {offers.map((o) => (
             <OfferCard key={o.id} eyebrow={`For ${o.sitterName}`}
               when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
-              area={o.summary.area} where={`${o.summary.hours} hours · ${o.summary.kids} ${o.summary.kids === 1 ? 'child' : 'children'}`}
+              area={o.summary.area} where={`${o.summary.hours} hours · ${kidsLabel(o.summary.kids, o.summary.ages)}`}
               pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes} note={feeNote(o.summary, 'her')}>
               <View style={{ flex: 2, minWidth: 160 }}><Button title={`Accept for ${o.sitterName}`} onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
               <View style={{ flex: 1, minWidth: 90 }}><Button kind="ghost" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>

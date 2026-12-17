@@ -108,7 +108,9 @@ await denied(fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 
 await denied(updateDoc(doc(fam.db, 'families', fam.uid), { card: { paymentMethodId: 'pm_mine', last4: '1111', brand: 'visa' } }), 'family cannot write card details themselves');
 ok((await fam.call('startCardSetup', {})).done === true, 'card saved (test mode)');
 ok((await adb.doc(`families/${fam.uid}`).get()).data().card?.last4 === '4242', 'family shows Visa 4242');
-const job = await fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 3, kids: 2, rateCents: 1500, feeMode: 'on_top', notes: 'Kids go to sleep at 8:30' });
+await denied(fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 3, kids: 2, ages: { u2: 1 }, rateCents: 1500, feeMode: 'on_top' }), 'ages that don\'t add up are refused', /don't add up/);
+await denied(fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 3, kids: 2, ages: { teen: 2 }, rateCents: 1500, feeMode: 'on_top' }), 'unknown age group refused', /ages again/);
+const job = await fam.call('createJob', { date: tomorrow, startTime: '20:00', hours: 3, kids: 2, ages: { u2: 1, a5: 1 }, rateCents: 1500, feeMode: 'on_top', notes: 'Kids go to sleep at 8:30' });
 ok(job.jobId, 'job created');
 const jd = (await adb.doc(`jobs/${job.jobId}`).get()).data();
 ok(jd.isFreeBooking === false && jd.familyTotalCents === 5400 && jd.sitterTotalCents === 4500 && jd.feeTotalCents === 900, 'first booking already has the fee: family pays $54 (girl $45 + $9 fee)');
@@ -118,6 +120,8 @@ ok(offers.size === 1 && offers.docs[0].data().sitterId === s1.id, 'offer goes on
 const offerMsg = await until(() => received.find((m) => m.type === 'job_offer'));
 ok(offerMsg && offerMsg.signatureOk, 'phone company got the offer, signed correctly');
 ok(offerMsg && /\$15/.test(offerMsg.message) && !/1300 50th/.test(offerMsg.message), 'offer text shows pay but not the address');
+ok(offerMsg && /2 children \(1 under 2, 1 age 5-7\)/.test(offerMsg.message), 'offer text shows the children\'s ages');
+ok(offers.docs[0].data().summary?.ages?.u2 === 1, 'offer card has the ages too');
 console.log('     text:', offerMsg?.message);
 ok((await until(async () => (await alertsFor(dad.uid)).find((a) => /New job for Chaya, \d+ min walk/.test(a.title)))), 'father got a phone alert: new job for Chaya nearby');
 
@@ -334,6 +338,21 @@ console.log('13. Flood protection');
 { let blocked = false;
   for (let i = 0; i < 45 && !blocked; i++) { const r = await gateway({ phone: '7185558888', text: 'hi' }); if (r.status === 429) blocked = true; }
   ok(blocked, 'one phone number sending too many texts is slowed down'); }
+
+console.log('14. Admin: delete someone with an open booking, then start fresh');
+{ const jb = await fam.call('createJob', { date: tomorrow, startTime: '19:30', hours: 2, kids: 1, ages: { a8: 1 }, rateCents: 1500, feeMode: 'on_top' });
+  await denied(fam.call('deleteMyAccount', {}), 'the family itself still cannot delete with an open booking', /open|precondition/i);
+  await adm.call('adminDeleteAccount', { uid: fam.uid });
+  const jd = (await adb.doc(`jobs/${jb.jobId}`).get()).data();
+  ok(jd.status === 'cancelled' && jd.payment.status === 'released', 'admin delete: open booking cancelled and card hold released');
+  let goneUser = false; try { await require('firebase-admin/auth').getAuth().getUser(fam.uid); } catch { goneUser = true; }
+  ok(goneUser && !(await adb.doc(`families/${fam.uid}`).get()).exists, 'admin delete: the approved family is deleted');
+  await denied(dad.call('adminClearBookings', { confirm: 'CLEAR' }), 'only the admin can clear bookings', /admin|permission/i);
+  await denied(adm.call('adminClearBookings', {}), 'clearing needs the confirm word', /confirm/i);
+  const r = await adm.call('adminClearBookings', { confirm: 'CLEAR' });
+  ok(r.jobs > 0 && (await adb.collection('jobs').count().get()).data().count === 0, `start fresh: ${r.jobs} bookings removed`);
+  ok(!(await adb.doc('stats/all').get()).exists && (await adb.collection('offers').count().get()).data().count === 0, 'start fresh: dashboard numbers and offers cleared');
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 server.close();

@@ -94,7 +94,7 @@ async function requireAdmin(req: CallableRequest): Promise<string> {
 
 interface JobDoc {
   familyId: string; familyName: string; code: string;
-  date: string; startTime: string; startAt: Timestamp; hours: number; kids: number;
+  date: string; startTime: string; startAt: Timestamp; hours: number; kids: number; ages?: gw.Ages;
   neighborhood: string; location: LatLng;
   feeMode: FeeMode; rateCents: number; isFreeBooking: boolean;
   feePerHourCents: number; sitterPerHourCents: number; familyPerHourCents: number;
@@ -112,7 +112,7 @@ interface JobDoc {
 function summaryOf(job: JobDoc): gw.JobSummary {
   return {
     code: job.code, dateLabel: dateLabel(job.date), startLabel: timeLabel(job.startTime),
-    hours: job.hours, kids: job.kids, area: job.neighborhood,
+    hours: job.hours, kids: job.kids, ...(job.ages ? { ages: job.ages } : {}), area: job.neighborhood,
     sitterPerHourCents: job.sitterPerHourCents, sitterTotalCents: job.sitterTotalCents,
     rateCents: job.rateCents, feeMode: job.feeMode, isFreeBooking: job.isFreeBooking,
   };
@@ -195,7 +195,26 @@ export const prepareSitter = onDocumentWritten("sitters/{id}", async (event) => 
 });
 
 // ---------- families book a babysitter ----------
-interface CreateJobInput { date: string; startTime: string; hours: number; kids: number; rateCents: number; feeMode: FeeMode; notes?: string }
+/** The children's age groups from the booking form: whole numbers that add up to the number of children. */
+function cleanAges(raw: unknown, kids: number): gw.Ages | undefined {
+  if (raw === undefined || raw === null) return undefined; // older app versions don't send ages
+  const keys = gw.AGE_GROUPS.map(([k]) => k as string);
+  if (typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some((k) => !keys.includes(k))) {
+    throw new HttpsError("invalid-argument", "Please choose the children's ages again.");
+  }
+  const out: gw.Ages = {};
+  let sum = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 12) throw new HttpsError("invalid-argument", "Please choose the children's ages again.");
+    if (n > 0) out[k as gw.AgeKey] = n;
+    sum += n;
+  }
+  if (sum !== kids) throw new HttpsError("invalid-argument", "The children's ages don't add up. Please check them again.");
+  return out;
+}
+
+interface CreateJobInput { date: string; startTime: string; hours: number; kids: number; ages?: unknown; rateCents: number; feeMode: FeeMode; notes?: string }
 
 export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>) => {
   const uid = requireAuth(req);
@@ -205,6 +224,7 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
   if (d.date < todayLocal()) throw new HttpsError("invalid-argument", "That date has passed.");
   const kids = Number(d.kids);
   if (!Number.isInteger(kids) || kids < 1 || kids > 12) throw new HttpsError("invalid-argument", "Number of children must be 1 to 12.");
+  const ages = cleanAges(d.ages, kids);
   const startAt = localToDate(d.date, d.startTime);
   if (startAt.getTime() < Date.now() - 5 * 60_000) throw new HttpsError("invalid-argument", "That start time has passed.");
 
@@ -261,7 +281,7 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
         code: gw.randomJobCode(),
         date: d.date, startTime: d.startTime, startAt: Timestamp.fromDate(startAt),
         endAt: Timestamp.fromMillis(endOf(startAt.getTime(), Number(d.hours))),
-        hours: Number(d.hours), kids,
+        hours: Number(d.hours), kids, ...(ages ? { ages } : {}),
         neighborhood: fam.neighborhood, location: fam.location,
         feeMode: d.feeMode, rateCents: Number(d.rateCents), ...q,
         status: "open", sitterId: null, parentId: null, sitterName: null, offersSent: 0,
@@ -878,6 +898,41 @@ export const devTick = onRequest({ secrets: [STRIPE_KEY] }, async (req, res) => 
 
 const ACTIVE = ["open", "accepted", "arrived"];
 
+/**
+ * The admin removes someone who still has bookings: cancel each booking first. The card hold is
+ * released, the babysitter's side and the family are told, then the account can be deleted.
+ */
+async function adminCancelJob(jobId: string): Promise<void> {
+  const jobRef = db.doc(`jobs/${jobId}`);
+  await db.runTransaction(async (tx) => {
+    const job = (await tx.get(jobRef)).data() as JobDoc | undefined;
+    if (!job || !ACTIVE.includes(job.status)) return;
+    const offers = await tx.get(db.collection("offers").where("jobId", "==", jobId).where("status", "in", ["sent", "accepted"]));
+    tx.update(jobRef, { status: "cancelled", cancelledAt: FieldValue.serverTimestamp(), cancelledBy: "admin" });
+    notify(tx, job.familyId, { title: "Booking cancelled", body: `Babysitkinder.com cancelled your booking ${dateLabel(job.date)} at ${timeLabel(job.startTime)}. Nothing is charged.`, link: "/family", jobId });
+    for (const o of offers.docs) {
+      const od = o.data();
+      tx.update(o.ref, { status: "cancelled" });
+      if (od.status === "accepted") notify(tx, od.parentId, { title: "Job cancelled", body: `The job ${dateLabel(job.date)} at ${timeLabel(job.startTime)} with the ${job.familyName} was cancelled.`, link: od.selfManaged ? "/sitter" : "/parent", jobId });
+      if (od.status === "accepted" && od.channel !== "app" && od.phone) {
+        queue(tx, { type: "job_cancelled", to: { phone: od.phone, channel: od.channel, name: od.sitterName }, message: gw.cancelledMessage(summaryOf(job)), replyOptions: [], jobCode: job.code });
+      }
+    }
+  });
+  await releaseHold(jobId);
+}
+
+/** Cancel every booking this account is part of (as the family, or as the babysitter's side). */
+async function adminCancelAllFor(uid: string): Promise<number> {
+  const [asFamily, asSitter] = await Promise.all([
+    db.collection("jobs").where("familyId", "==", uid).where("status", "in", ACTIVE).get(),
+    db.collection("jobs").where("parentId", "==", uid).where("status", "in", ACTIVE).get(),
+  ]);
+  const ids = [...new Set([...asFamily.docs, ...asSitter.docs].map((d) => d.id))];
+  for (const id of ids) await adminCancelJob(id);
+  return ids.length;
+}
+
 /** Stop if this account still has bookings or jobs in progress, or pay waiting for her bank. */
 async function assertNothingPending(uid: string): Promise<void> {
   const fam = await db.collection("jobs").where("familyId", "==", uid).where("status", "in", ACTIVE).limit(1).get();
@@ -904,9 +959,11 @@ async function deleteRefs(refs: FirebaseFirestore.DocumentReference[]): Promise<
  * Erase an account: its profile, its babysitter cards, open job offers, alerts, ID photos
  * and the sign-in itself. Past bookings stay (they are payment records) but no longer link to a profile.
  */
-async function eraseAccount(uid: string): Promise<void> {
+async function eraseAccount(uid: string, byAdmin = false): Promise<void> {
   if (await isAdmin(uid)) throw new HttpsError("failed-precondition", "Admin accounts can't be deleted here.");
-  await assertNothingPending(uid);
+  // The person themselves must finish or cancel first; the admin can delete at any time.
+  if (byAdmin) await adminCancelAllFor(uid);
+  else await assertNothingPending(uid);
   const [sitters, offers, alerts] = await Promise.all([
     db.collection("sitters").where("parentId", "==", uid).get(),
     db.collection("offers").where("parentId", "==", uid).where("status", "==", "sent").get(),
@@ -930,22 +987,22 @@ export const deleteMyAccount = onCall(async (req: CallableRequest) => {
 });
 
 /** The admin deletes an account (uid), or one girl's babysitter card signed up by her parent (sitterId). */
-export const adminDeleteAccount = onCall(async (req: CallableRequest<{ uid?: string; sitterId?: string }>) => {
+export const adminDeleteAccount = onCall(PAY, async (req: CallableRequest<{ uid?: string; sitterId?: string }>) => {
   await requireAdmin(req);
   const { uid, sitterId } = req.data ?? {};
   if (typeof sitterId === "string" && sitterId) {
     const ref = db.doc(`sitters/${sitterId}`);
     const s = (await ref.get()).data();
     if (!s) throw new HttpsError("not-found", "Babysitter not found.");
-    if (s.selfManaged) { await eraseAccount(s.parentId); return { ok: true }; }
-    const busy = await db.collection("jobs").where("sitterId", "==", sitterId).where("status", "in", ["accepted", "arrived"]).limit(1).get();
-    if (!busy.empty) throw new HttpsError("failed-precondition", "She has jobs coming up. Finish or cancel them first.");
+    if (s.selfManaged) { await eraseAccount(s.parentId, true); return { ok: true }; }
+    const busy = await db.collection("jobs").where("sitterId", "==", sitterId).where("status", "in", ["accepted", "arrived"]).get();
+    for (const j of busy.docs) await adminCancelJob(j.id);
     const offers = await db.collection("offers").where("sitterId", "==", sitterId).where("status", "==", "sent").get();
     await deleteRefs([ref, ...offers.docs.map((d) => d.ref)]);
     return { ok: true };
   }
   if (typeof uid !== "string" || !uid) throw new HttpsError("invalid-argument", "Missing account.");
-  await eraseAccount(uid);
+  await eraseAccount(uid, true);
   return { ok: true };
 });
 
@@ -991,6 +1048,23 @@ export const adminUnfinishedAccounts = onCall(async (req: CallableRequest) => {
   }
   out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return { accounts: out };
+});
+
+/**
+ * For testing before going live: remove ALL bookings, offers, texts and dashboard numbers.
+ * Card holds are released first. Accounts stay.
+ */
+export const adminClearBookings = onCall(PAY, async (req: CallableRequest<{ confirm?: string }>) => {
+  await requireAdmin(req);
+  if (req.data?.confirm !== "CLEAR") throw new HttpsError("invalid-argument", "Not confirmed.");
+  const active = await db.collection("jobs").where("status", "in", ACTIVE).get();
+  for (const j of active.docs) await releaseHold(j.id).catch((e) => logger.warn("Release failed while clearing", { id: j.id, e }));
+  const jobs = (await db.collection("jobs").count().get()).data().count;
+  for (const name of ["jobs", "offers", "outbox", "statsDays", "statsEvents", "stats"]) await db.recursiveDelete(db.collection(name));
+  const alerts = await db.collection("notifications").where("jobId", "!=", null).get();
+  await deleteRefs(alerts.docs.map((d) => d.ref));
+  logger.info("Admin cleared all bookings", { jobs });
+  return { ok: true, jobs };
 });
 
 /** The admin turns test mode on or off (no IDs, no card, no bank, no real money while on). */

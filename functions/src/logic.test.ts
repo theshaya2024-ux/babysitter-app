@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { quote, PriceError } from "./pricing";
 import { findMatches, dayOfWeek, SitterForMatch } from "./matching";
 import { walkingMinutes, NEIGHBORHOODS } from "./geo";
-import { parseReply, normalizePhone, sign, keyMatches, offerMessage } from "./gateway";
+import { parseReply, normalizePhone, sign, keyMatches, offerMessage, kidsLabel } from "./gateway";
 import { localToDate, timeLabel, dateLabel } from "./time";
 import { statsDelta, takeRate } from "./stats";
 
@@ -97,6 +97,13 @@ test("offer text has what a girl needs and no address", () => {
   assert.match(msg, /\$15 an hour, \$60 total/);
   assert.match(msg, /Reply 1/);
   assert.match(msg, /4821/);
+});
+
+test("children's ages in the offer text", () => {
+  assert.equal(kidsLabel(1), "1 child");
+  assert.equal(kidsLabel(3, { u2: 1, a5: 2 }), "3 children (1 under 2, 2 age 5-7)");
+  const msg = offerMessage({ code: "1", dateLabel: "tonight", startLabel: "7:00 PM", hours: 3, kids: 2, ages: { a2: 1, a8: 1 }, area: "Midwood", sitterPerHourCents: 1500, sitterTotalCents: 4500 }, 5);
+  assert.match(msg, /2 children \(1 age 2-4, 1 age 8\+\)/);
 });
 
 test("New York times", () => {

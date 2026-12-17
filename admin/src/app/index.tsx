@@ -5,8 +5,8 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { db } from '@/lib/firebase';
 import { count, Counters, dayNum, money, shortDate, takeRate, todayNY } from '@/lib/format';
-import { Grid, Page, Panel, Row, Stat, Tabs, Txt } from '@/ui/kit';
-import { TestModeSwitch } from '@/ui/test-mode';
+import { Btn, Grid, Page, Panel, Row, Stat, Tabs, Txt } from '@/ui/kit';
+import { ClearBookings, TestModeSwitch } from '@/ui/test-mode';
 import { c, f } from '@/ui/theme';
 
 type Period = 'today' | '7' | '30' | 'all';
@@ -33,6 +33,8 @@ export default function Overview() {
   const [live, setLive] = useState({ open: 0, onWay: 0, there: 0 });
   const [people, setPeople] = useState<Record<string, number>>({});
   const { width } = useWindowDimensions();
+  const [tick, setTick] = useState(0); // bump to load everything again
+  const [updated, setUpdated] = useState(new Date());
 
   useEffect(() => {
     const a = onSnapshot(query(collection(db, 'statsDays'), where('day', '>=', todayNY(-29)), orderBy('day')), (q) => setDays(q.docs.map((d) => d.data() as Day)));
@@ -50,7 +52,7 @@ export default function Overview() {
       return [key, (await getCountFromServer(q)).data().count] as const;
     })).then((r) => setPeople(Object.fromEntries(r))).catch(() => {});
     return () => { a(); b(); lv(); };
-  }, []);
+  }, [tick]);
 
   const { t, areas } = useMemo(() => {
     if (period === 'all') return sum(all ? [all] : []);
@@ -71,6 +73,10 @@ export default function Overview() {
     <Page title="Overview" right={<Tabs value={period} onChange={setPeriod} options={[
       { value: 'today', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: 'all', label: 'All time' },
     ]} />}>
+      <Row style={{ justifyContent: 'flex-start', gap: 10 }}>
+        <Btn small kind="ghost" title="↻ Refresh" onPress={() => { setTick((n) => n + 1); setUpdated(new Date()); }} />
+        <Txt muted size={13}>Updated {updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</Txt>
+      </Row>
       <TestModeSwitch />
       <View style={s.lead}>
         <Text style={s.leadBig}>{count(t.posted)} jobs came up {periodName}</Text>
@@ -129,6 +135,7 @@ export default function Overview() {
         ))}
         {Object.keys(areas).length === 0 ? <Txt muted>No jobs in this time.</Txt> : null}
       </Panel>
+      <ClearBookings onDone={() => { setTick((n) => n + 1); setUpdated(new Date()); }} />
     </Page>
   );
 }

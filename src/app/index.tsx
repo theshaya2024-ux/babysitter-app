@@ -43,7 +43,7 @@ export default function Welcome() {
         onPress={() => goSignUp('sitter')} />
     </Landing>
   ) : (
-    <Landing title="Trusted babysitters, close to home" subtitle="ID-checked families and babysitters from your own neighborhood. Book in a minute."
+    <Landing title="Trusted babysitters, close to home" subtitle="No more searching for a babysitter weeks before the wedding or the simcha. Book an ID-checked babysitter from your own neighborhood, even the same day, just a few hours ahead."
       under18={() => goSignUp('parent')}>
       <BigChoice kind="green" eyebrow="For families" title="Find a Babysitter" text="Book in a minute. Pay only after the job."
         onPress={() => goSignUp('family')} />

@@ -103,7 +103,7 @@ jobs:
           gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" --quiet
           for FN in createJob respondToOffer checkIn confirmDone completeJob reportProblem resolveJob startCardSetup \
                     finishCardSetup startPayoutSetup refreshPayoutStatus stripeWebhook cancelJob gatewayInbound devTick \
-                    deleteMyAccount adminDeleteAccount adminUnfinishedAccounts adminSetTestMode reviewFamily reviewSitter; do
+                    deleteMyAccount adminDeleteAccount adminUnfinishedAccounts adminSetTestMode adminClearBookings reviewFamily reviewSitter; do
             SVC=$(echo "$FN" | tr '[:upper:]' '[:lower:]')
             gcloud run services add-iam-policy-binding "$SVC" --region us-east4 --project "$PROJECT" \
               --member=allUsers --role=roles/run.invoker --quiet >/dev/null && echo "open: $FN" || echo "::warning::could not open $FN"
