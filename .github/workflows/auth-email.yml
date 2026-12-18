@@ -1,0 +1,50 @@
+# Password-reset check-up: shows the Firebase sign-in email settings (which websites are allowed,
+# where the email link opens), can fix them, then tries the whole reset on the live website
+# with a pretend account that is deleted afterwards.
+# Run by hand: Actions → Password reset check-up → Run workflow (tick "fix" to apply the settings).
+name: Password reset check-up
+
+on:
+  workflow_dispatch:
+    inputs:
+      fix:
+        description: "Also fix the settings (allow our websites, open links on babysitkinder.com/auth-action)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the robot
+        run: |
+          mkdir -p /tmp/robot /tmp/shots && cp scripts/auth-email.mjs /tmp/robot/
+          cd /tmp/robot && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.49.1 firebase-admin@13.0.2 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+      - name: Check (and fix) the settings, then test on the live site
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIX: ${{ inputs.fix }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" --quiet
+          export TOKEN=$(gcloud auth print-access-token)
+          echo "::add-mask::$TOKEN"
+          cd /tmp/robot && node auth-email.mjs
+          rm -f "$RUNNER_TEMP/sa.json"
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reset-screens
+          path: /tmp/shots/
+          retention-days: 3

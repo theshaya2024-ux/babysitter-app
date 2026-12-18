@@ -1,10 +1,25 @@
 import { router } from 'expo-router';
-import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
+import { ActionCodeSettings, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
+import { Platform } from 'react-native';
 import { useEffect, useState } from 'react';
 
 import { auth } from '@/lib/firebase';
 import { errorText, logError, useSession } from '@/lib/session';
 import { Button, Card, ErrorText, Field, P } from '@/ui/kit';
+
+/** Where the reset email sends people back to after they pick a new password. */
+function backHere(): ActionCodeSettings {
+  const origin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : 'https://babysitkinder.com';
+  return { url: `${origin}/sign-in` };
+}
+
+/** Ask Firebase for the reset email; if this website's address isn't on Firebase's list, send the plain link instead. */
+export async function askForReset(to: string) {
+  try { await sendPasswordResetEmail(auth, to, backHere()); } catch (e) {
+    if ((e as { code?: string })?.code === 'auth/unauthorized-continue-uri' || (e as { code?: string })?.code === 'auth/invalid-continue-uri') await sendPasswordResetEmail(auth, to);
+    else throw e;
+  }
+}
 
 /** Email + password sign-in, used on the home page and the sign-in page. */
 export function SignInBox() {
@@ -44,7 +59,7 @@ export function SignInBox() {
     if (!to) { setInfo(null); setError('Type your email first, then tap “Forgot password”.'); return; }
     setResetBusy(true); setError(null); setInfo(null);
     try {
-      await sendPasswordResetEmail(auth, to);
+      await askForReset(to);
       setInfo(`If an account uses ${to}, a link to pick a new password is on its way. It can take a few minutes, so please check your Spam or Junk folder too. Nothing after 10 minutes? Make sure this is the email you signed up with.`);
       setWait(60);
     } catch (e) {

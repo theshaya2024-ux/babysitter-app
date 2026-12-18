@@ -82,7 +82,11 @@ function SignIn() {
     if (!to) { setInfo(null); setError('Type your email above first, then tap “Forgot password?”.'); return; }
     setResetBusy(true); setError(null); setInfo(null);
     try {
-      await sendPasswordResetEmail(auth, to);
+      const back = { url: `${typeof window !== 'undefined' ? window.location.origin : 'https://admin.babysitkinder.com'}/` };
+      try { await sendPasswordResetEmail(auth, to, back); } catch (e) {
+        const code = (e as { code?: string })?.code;
+        if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') await sendPasswordResetEmail(auth, to); else throw e;
+      }
       setInfo(`If an account uses ${to}, a link to pick a new password is on its way. It can take a few minutes, so please check your Spam or Junk folder too.`);
       setWait(60);
     } catch (e) {

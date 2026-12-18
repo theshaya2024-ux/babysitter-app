@@ -134,6 +134,9 @@ export function errorText(e: unknown): string {
     'auth/missing-email': 'Type your email first.',
     'auth/user-disabled': 'This account was turned off. Please contact us.',
     'auth/operation-not-allowed': 'Email sign-in is turned off for this app. Please contact us.',
+    'auth/expired-action-code': 'This link has expired. Ask for a new one on the sign-in page.',
+    'auth/invalid-action-code': 'This link was already used or is not complete. Ask for a new one on the sign-in page.',
+    'auth/unauthorized-continue-uri': 'Something is set up wrong on our side. Please try again in a minute.',
     'auth/quota-exceeded': 'We can’t send more emails right now. Please try again later.',
   };
   if (map[code]) return map[code];
