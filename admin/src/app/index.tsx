@@ -5,7 +5,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { db } from '@/lib/firebase';
 import { count, Counters, dayNum, money, shortDate, takeRate, todayNY } from '@/lib/format';
-import { Btn, Grid, Page, Panel, Row, Stat, Tabs, Txt } from '@/ui/kit';
+import { Btn, Grid, LivePill, Page, Panel, Row, Stat, Tabs, Txt } from '@/ui/kit';
 import { ClearBookings, TestModeSwitch } from '@/ui/test-mode';
 import { c, f } from '@/ui/theme';
 
@@ -26,6 +26,11 @@ function sum(days: (Counters & { byArea?: Record<string, Counters> })[]) {
   return { t, areas };
 }
 
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
 export default function Overview() {
   const [period, setPeriod] = useState<Period>('30');
   const [days, setDays] = useState<Day[]>([]);
@@ -35,6 +40,8 @@ export default function Overview() {
   const { width } = useWindowDimensions();
   const [tick, setTick] = useState(0); // bump to load everything again
   const [updated, setUpdated] = useState(new Date());
+  // The people counts don't update live by themselves, so load them again every 30 seconds.
+  useEffect(() => { const t = setInterval(() => { setTick((n) => n + 1); setUpdated(new Date()); }, 30_000); return () => clearInterval(t); }, []);
 
   useEffect(() => {
     const a = onSnapshot(query(collection(db, 'statsDays'), where('day', '>=', todayNY(-29)), orderBy('day')), (q) => setDays(q.docs.map((d) => d.data() as Day)));
@@ -73,23 +80,32 @@ export default function Overview() {
     <Page title="Overview" right={<Tabs value={period} onChange={setPeriod} options={[
       { value: 'today', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: 'all', label: 'All time' },
     ]} />}>
-      <Row style={{ justifyContent: 'flex-start', gap: 10 }}>
-        <Btn small kind="ghost" title="↻ Refresh" onPress={() => { setTick((n) => n + 1); setUpdated(new Date()); }} />
-        <Txt muted size={13}>Updated {updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</Txt>
-      </Row>
+      <View style={s.hello}>
+        <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
+          <Text style={s.helloSmall}>{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
+          <Text style={s.helloBig}>{greeting()} 👋</Text>
+        </View>
+        <Row style={{ gap: 10 }}>
+          <LivePill text="Live · updates by itself" />
+          <Txt muted size={13}>{updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</Txt>
+          <Btn small kind="ghost" title="↻ Refresh" onPress={() => { setTick((n) => n + 1); setUpdated(new Date()); }} />
+        </Row>
+      </View>
       <TestModeSwitch />
       <View style={s.lead}>
-        <Text style={s.leadBig}>{count(t.posted)} jobs came up {periodName}</Text>
+        <View style={s.leadRing} pointerEvents="none" />
+        <Text style={s.leadEyebrow}>{periodName.toUpperCase()}</Text>
+        <Text style={s.leadBig}><Text style={{ color: c.gold }}>{count(t.posted)}</Text> jobs came up</Text>
         <Text style={s.leadSmall}>{count(t.taken)} were taken ({takeRate(t)}%), {count(t.completed)} finished. Families paid {money(t.grossCents)}; your fees were {money(t.feeCents)}.</Text>
       </View>
 
       <Grid>
-        <Stat label="Jobs came up" value={count(t.posted)} sub={`${count(t.freeBookings)} free bookings`} />
-        <Stat label="Taken by a girl" value={count(t.taken)} sub={`${takeRate(t)}% of jobs`} color={c.tealDeep} />
-        <Stat label="Finished" value={count(t.completed)} sub={`${count((t.cancelled ?? 0))} cancelled · ${count(t.expired)} nobody free`} />
-        <Stat label="Money in" value={money(t.grossCents)} sub="paid by families" />
-        <Stat label="Your fees" value={money(t.feeCents)} sub="$3 an hour" color={c.coral} />
-        <Stat label="Paid to girls" value={money(t.sitterCents)} sub="to parents’ accounts" />
+        <Stat accent={c.gold} label="Jobs came up" value={count(t.posted)} sub={`${count(t.freeBookings)} free bookings`} />
+        <Stat accent={c.teal} label="Taken by a girl" value={count(t.taken)} sub={`${takeRate(t)}% of jobs`} color={c.tealDeep} />
+        <Stat accent={c.plum2} label="Finished" value={count(t.completed)} sub={`${count((t.cancelled ?? 0))} cancelled · ${count(t.expired)} nobody free`} />
+        <Stat accent={c.sun} label="Money in" value={money(t.grossCents)} sub="paid by families" />
+        <Stat accent={c.coral} label="Your fees" value={money(t.feeCents)} sub="$3 an hour" color={c.coral} />
+        <Stat accent={c.tealDeep} label="Paid to girls" value={money(t.sitterCents)} sub="to parents’ accounts" />
       </Grid>
 
       <Panel title={`Jobs per day, last ${chartDays} days`} right={<Row style={{ gap: 14 }}><Key color={c.line} text="Came up" /><Key color={c.teal} text="Taken" /></Row>}>
@@ -153,8 +169,13 @@ function LiveRow({ color, label, n }: { color: string; label: string; n: number 
 }
 
 const s = StyleSheet.create({
-  lead: { backgroundColor: c.plum, borderRadius: 18, padding: 22, gap: 6 },
-  leadBig: { fontFamily: f.heavy, fontSize: 26, color: '#fff', letterSpacing: -0.5 },
+  hello: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 },
+  helloSmall: { fontFamily: f.semi, fontSize: 13, color: c.muted, textTransform: 'uppercase', letterSpacing: 0.8 },
+  helloBig: { fontFamily: f.heavy, fontSize: 22, color: c.ink, letterSpacing: -0.4 },
+  lead: { backgroundColor: c.plum, borderRadius: 20, padding: 24, gap: 6, overflow: 'hidden' },
+  leadRing: { position: 'absolute', right: -60, top: -80, width: 240, height: 240, borderRadius: 120, borderWidth: 1, borderColor: 'rgba(196,160,90,0.45)' },
+  leadEyebrow: { fontFamily: f.bold, fontSize: 12, letterSpacing: 1.2, color: c.gold },
+  leadBig: { fontFamily: f.heavy, fontSize: 28, color: '#fff', letterSpacing: -0.5 },
   leadSmall: { fontFamily: f.regular, fontSize: 16, lineHeight: 23, color: '#cfe0d6' },
   chart: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
   col: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },

@@ -29,9 +29,9 @@ export function Txt({ children, muted, bold, size = 15, color, style }: { childr
   return <Text style={[{ fontFamily: bold ? f.semi : f.regular, fontSize: size, lineHeight: size * 1.4, color: color ?? (muted ? c.muted : c.ink) }, style]}>{children}</Text>;
 }
 
-export function Stat({ label, value, sub, color = c.ink }: { label: string; value: string; sub?: string; color?: string }) {
+export function Stat({ label, value, sub, color = c.ink, accent = c.line }: { label: string; value: string; sub?: string; color?: string; accent?: string }) {
   return (
-    <View style={s.stat}>
+    <View style={[s.stat, { borderTopColor: accent }]}>
       <Text style={s.statLabel}>{label}</Text>
       <Text style={[s.statValue, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
       {sub ? <Text style={s.statSub}>{sub}</Text> : null}
@@ -87,6 +87,16 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   );
 }
 
+/** "● Live": this page updates by itself. */
+export function LivePill({ text = 'Live' }: { text?: string }) {
+  return (
+    <View style={s.live} accessibilityLabel="This page updates by itself">
+      <View style={s.liveDot} />
+      <Text style={s.liveText}>{text}</Text>
+    </View>
+  );
+}
+
 export function Loading() { return <View style={{ padding: 32, alignItems: 'center' }}><ActivityIndicator color={c.plum} /></View>; }
 export function ErrorText({ text }: { text: string | null }) {
   return text ? <View style={s.error}><Txt color={c.bad} bold>{text}</Txt></View> : null;
@@ -98,10 +108,10 @@ const s = StyleSheet.create({
   pageHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 },
   h1: { fontFamily: f.heavy, fontSize: 30, color: c.ink, letterSpacing: -0.6 },
   h2: { fontFamily: f.bold, fontSize: 17, color: c.ink },
-  panel: { backgroundColor: c.panel, borderRadius: 16, borderWidth: 1, borderColor: c.line, padding: 18, gap: 12 },
+  panel: { backgroundColor: c.panel, borderRadius: 18, borderWidth: 1, borderColor: c.line, padding: 18, gap: 12, shadowColor: '#3b2f1c', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 3 } },
   panelHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  stat: { flexGrow: 1, flexBasis: 150, backgroundColor: c.panel, borderRadius: 16, borderWidth: 1, borderColor: c.line, padding: 16, gap: 2 },
+  stat: { flexGrow: 1, flexBasis: 150, backgroundColor: c.panel, borderRadius: 18, borderWidth: 1, borderColor: c.line, borderTopWidth: 4, padding: 16, gap: 2, shadowColor: '#3b2f1c', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 3 } },
   statLabel: { fontFamily: f.medium, fontSize: 13, color: c.muted },
   statValue: { fontFamily: f.heavy, fontSize: 30, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
   statSub: { fontFamily: f.medium, fontSize: 13, color: c.muted },
@@ -119,5 +129,8 @@ const s = StyleSheet.create({
   pillText: { fontFamily: f.semi, fontSize: 12 },
   label: { fontFamily: f.medium, fontSize: 13, color: c.muted },
   input: { borderWidth: 1, borderColor: c.line, backgroundColor: c.panel, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, fontSize: 16, fontFamily: f.regular, color: c.ink },
+  live: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.tealSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, alignSelf: 'center' },
+  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.teal },
+  liveText: { fontFamily: f.semi, fontSize: 12, color: c.tealDeep },
   error: { backgroundColor: c.badSoft, borderRadius: 12, padding: 12 },
 });

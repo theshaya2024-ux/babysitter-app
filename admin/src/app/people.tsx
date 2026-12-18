@@ -51,7 +51,12 @@ export default function People() {
       .then((r) => setUnfinished(r.data.accounts)).catch((e) => { setError(errorText(e)); setUnfinished([]); });
   }, []);
   const loadUnfinished = () => { setUnfinished(null); setError(null); fetchUnfinished(); };
-  useEffect(() => { if (kind === 'unfinished') fetchUnfinished(); }, [kind, fetchUnfinished]);
+  useEffect(() => {
+    if (kind !== 'unfinished') return;
+    fetchUnfinished();
+    const t = setInterval(fetchUnfinished, 60_000); // keeps itself up to date
+    return () => clearInterval(t);
+  }, [kind, fetchUnfinished]);
   useEffect(() => {
     if (kind === 'unfinished') return;
     const field = kind === 'families' ? 'husbandName' : kind === 'sitters' ? 'firstName' : 'name';

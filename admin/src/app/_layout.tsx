@@ -12,6 +12,7 @@ import { useProblems } from '@/lib/problems';
 import { errorText, SessionProvider, useSession } from '@/lib/session';
 import { Btn, ErrorText, Field, Loading, Txt } from '@/ui/kit';
 import { c, f } from '@/ui/theme';
+import { UpdateBanner } from '@/ui/update-banner';
 
 const NAV = [
   { href: '/', label: 'Overview', short: 'Overview' },
@@ -27,7 +28,7 @@ export default function Root() {
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
-      {firebaseConfigured ? <SessionProvider><Gate /></SessionProvider> : (
+      {firebaseConfigured ? <SessionProvider><Gate /><UpdateBanner /></SessionProvider> : (
         <Center><Txt bold size={20}>Babysitkinder Admin</Txt><Txt muted>Fill in the .env file (see docs/SETUP.md) to connect the database.</Txt></Center>
       )}
     </SafeAreaProvider>
@@ -135,6 +136,7 @@ function Shell() {
       <SafeAreaView edges={['top', 'left', 'bottom']} style={s.sidebar}>
         <View style={s.brandRow}><View style={s.logoSmall}><Text style={s.logoSmallText}>B</Text></View><Text style={s.brand}>Babysitkinder Admin</Text></View>
         <View style={{ gap: 4, flex: 1 }}>{items}</View>
+        <View style={s.liveSide}><View style={s.liveDot} /><Text style={s.liveSideText}>Live · updates by itself</Text></View>
         <Text style={s.who} numberOfLines={1}>{user?.email}</Text>
         <Pressable onPress={logOut} style={s.side}><Text style={s.sideText}>Sign out</Text></Pressable>
       </SafeAreaView>
@@ -159,21 +161,24 @@ const s = StyleSheet.create({
   info: { backgroundColor: c.tealSoft, borderRadius: 12, padding: 14, alignSelf: 'stretch' },
   center: { flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center', padding: 20 },
   centerBox: { width: '100%', maxWidth: 380, gap: 14, backgroundColor: c.panel, borderRadius: 20, borderWidth: 1, borderColor: c.line, padding: 24 },
-  logo: { width: 52, height: 52, borderRadius: 16, backgroundColor: c.coral, alignItems: 'center', justifyContent: 'center' },
-  logoText: { fontFamily: f.heavy, fontSize: 28, color: '#fff' },
+  logo: { width: 52, height: 52, borderRadius: 16, backgroundColor: c.gold, alignItems: 'center', justifyContent: 'center' },
+  logoText: { fontFamily: f.heavy, fontSize: 28, color: c.plum },
   sidebar: { width: 232, backgroundColor: c.plum, padding: 14, gap: 18 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 6, paddingTop: 6 },
-  logoSmall: { width: 30, height: 30, borderRadius: 9, backgroundColor: c.coral, alignItems: 'center', justifyContent: 'center' },
-  logoSmallText: { fontFamily: f.heavy, fontSize: 17, color: '#fff' },
+  logoSmall: { width: 30, height: 30, borderRadius: 9, backgroundColor: c.gold, alignItems: 'center', justifyContent: 'center' },
+  logoSmallText: { fontFamily: f.heavy, fontSize: 17, color: c.plum },
   brand: { fontFamily: f.bold, fontSize: 16, color: '#fff' },
   side: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 11, borderRadius: 10 },
-  sideOn: { backgroundColor: c.plum2 },
+  sideOn: { backgroundColor: c.plum2, borderLeftWidth: 3, borderLeftColor: c.gold, paddingLeft: 9 },
   sideText: { fontFamily: f.semi, fontSize: 15, color: '#c4d6cc' },
+  liveSide: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12 },
+  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#7fd1a4' },
+  liveSideText: { fontFamily: f.medium, fontSize: 12, color: '#c4d6cc' },
   who: { fontFamily: f.regular, fontSize: 12, color: '#93ab9e', paddingHorizontal: 12 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 10 },
   bottomBar: { backgroundColor: c.panel, borderTopWidth: 1, borderTopColor: c.line },
   bottom: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12, gap: 4 },
-  bottomOn: { borderTopWidth: 3, borderTopColor: c.coral, marginTop: -1 },
+  bottomOn: { borderTopWidth: 3, borderTopColor: c.gold, marginTop: -1 },
   bottomText: { fontFamily: f.semi, fontSize: 13, color: c.muted },
   badge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: c.coral, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontFamily: f.bold, fontSize: 12, color: '#fff' },

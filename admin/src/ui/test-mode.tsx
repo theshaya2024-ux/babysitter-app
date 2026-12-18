@@ -19,16 +19,18 @@ export function TestModeSwitch() {
   }
 
   return (
-    <Panel title="Test mode" right={on === null ? null : <Pill text={on ? 'ON' : 'Off'} tone={on ? 'warn' : 'muted'} />}>
+    <Panel title="Test mode" right={on === null ? null : (
+      <Row style={{ gap: 8 }}>
+        <Pill text={on ? 'ON' : 'Off'} tone={on ? 'warn' : 'muted'} />
+        <Btn small kind={on ? 'ok' : 'ghost'} title={on ? 'Turn off' : 'Turn on'} onPress={flip} busy={busy} />
+      </Row>
+    )}>
       <Txt muted size={14}>
         {on
           ? 'ON: people can try the app without IDs, a card or a bank. No real money is charged or paid. Families can book right away; you still approve babysitters.'
           : 'Off: the normal app. Families need both IDs, approval and a card; babysitters 18+ need a photo ID; pay goes to their bank.'}
       </Txt>
       <ErrorText text={error} />
-      <Row style={{ justifyContent: 'flex-start' }}>
-        <Btn small kind={on ? 'ok' : 'ghost'} title={on ? 'Turn test mode off' : 'Turn test mode on'} onPress={flip} busy={busy} />
-      </Row>
     </Panel>
   );
 }

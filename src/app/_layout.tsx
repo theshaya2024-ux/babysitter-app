@@ -11,6 +11,7 @@ import { firebaseConfigured } from '@/lib/firebase';
 import { SessionProvider, useSession } from '@/lib/session';
 import { Button, Card, H2, P, Screen } from '@/ui/kit';
 import { colors } from '@/ui/theme';
+import { UpdateBanner } from '@/ui/update-banner';
 
 const TITLES: Record<string, string> = {
   index: 'Babysitkinder.com', 'sign-in': 'Sign in', 'sign-up': 'Sign up', 'family/index': 'My family', 'family/profile': 'Family details',
@@ -90,6 +91,7 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, gestureEnabled: true, fullScreenGestureEnabled: true, animation: 'slide_from_right' }}>
           {Object.entries(TITLES).map(([name, title]) => <Stack.Screen key={name} name={name} options={{ title }} />)}
         </Stack>
+        <UpdateBanner />
       </SessionProvider>
     </SafeAreaProvider>
   );
