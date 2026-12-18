@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DateBlock, Pill } from './kit';
 import { colors, fonts, radius, shadow } from './theme';
+import { Rating, RatingBadge } from './trust';
 
 type Tone = 'ok' | 'lamp' | 'bad' | 'muted' | 'coral' | 'info';
 
@@ -44,8 +45,9 @@ export function BookingCard({ date, when, details, amount, amountLabel, status, 
  * A new job offer, made to stand out: a gold "New job" badge, the walking time, where it is,
  * and the pay in large type. The action buttons (accept / skip) go in `children`.
  */
-export function OfferCard({ eyebrow, when, where, area, pay, total, walk, note, children }: {
-  eyebrow?: string; when: string; where: string; area?: string; pay: string; total: string; walk: number; note?: string | null; children: ReactNode;
+export function OfferCard({ eyebrow, when, where, area, pay, total, walk, note, familyRating, children }: {
+  eyebrow?: string; when: string; where: string; area?: string; pay: string; total: string; walk: number; note?: string | null;
+  familyRating?: Rating | null; children: ReactNode;
 }) {
   return (
     <View style={s.offer}>
@@ -63,6 +65,7 @@ export function OfferCard({ eyebrow, when, where, area, pay, total, walk, note, 
           <View style={s.place}><View style={s.pin} /><Text style={s.placeText}>{area}</Text></View>
         ) : null}
         <Text style={s.details}>{where}</Text>
+        {familyRating?.count ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text style={s.details}>Family</Text><RatingBadge rating={familyRating} /></View> : null}
       </View>
       <View style={s.pay}>
         <View style={{ flex: 1 }}>

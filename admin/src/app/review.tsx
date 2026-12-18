@@ -9,19 +9,21 @@ import { db, functions, storage } from '@/lib/firebase';
 import { errorText } from '@/lib/session';
 import { dollars, shortDate } from '@/lib/format';
 import { useProblems } from '@/lib/problems';
-import { Btn, Empty, ErrorText, Field, Page, Panel, Pill, Row, Txt } from '@/ui/kit';
+import { Btn, Empty, ErrorText, Page, Panel, Pill, Row, Txt } from '@/ui/kit';
 import { c } from '@/ui/theme';
+import { Decision } from '@/ui/decision';
+import { ID_NOTE, VERIFY } from '@/lib/status';
 
-interface Family { id: string; husbandName: string; wifeName: string; familyName?: string; phone: string; email?: string; address: string; neighborhood: string }
-interface Girl { id: string; firstName: string; age: number; phone: string; channel: string; neighborhood?: string; maxWalkMinutes: number; minRateCents: number; selfManaged?: boolean; parentId: string; languages?: string[] }
+interface Family { id: string; status: string; reviewNote?: string; husbandName: string; wifeName: string; familyName?: string; phone: string; email?: string; address: string; neighborhood: string }
+interface Girl { id: string; status: string; reviewNote?: string; parentalConsent?: boolean; firstName: string; age: number; phone: string; channel: string; neighborhood?: string; maxWalkMinutes: number; minRateCents: number; selfManaged?: boolean; parentId: string; languages?: string[] }
 
 export default function Review() {
   const [families, setFamilies] = useState<Family[]>([]);
   const [girls, setGirls] = useState<Girl[]>([]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    const a = onSnapshot(query(collection(db, 'families'), where('status', '==', 'pending')), (q) => setFamilies(q.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Family, 'id'>) }))));
-    const b = onSnapshot(query(collection(db, 'sitters'), where('status', '==', 'pending')), (q) => setGirls(q.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Girl, 'id'>) }))));
+    const a = onSnapshot(query(collection(db, 'families'), where('status', 'in', ['pending', 'needs_info'])), (q) => setFamilies(q.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Family, 'id'>) }))));
+    const b = onSnapshot(query(collection(db, 'sitters'), where('status', 'in', ['pending', 'needs_info'])), (q) => setGirls(q.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Girl, 'id'>) }))));
     return () => { a(); b(); };
   }, []);
 
@@ -29,6 +31,7 @@ export default function Review() {
     <Page title="To check">
       <ErrorText text={error} />
       <Problems onError={setError} />
+      <Txt muted size={13}>{ID_NOTE} Waiting for more info stays here until you decide.</Txt>
       <Panel title={`Families (${families.length})`}>
         {families.length === 0 ? <Empty text="No families waiting. All caught up." /> : families.map((f) => <FamilyCheck key={f.id} f={f} onError={setError} />)}
       </Panel>
@@ -41,21 +44,15 @@ export default function Review() {
 
 function FamilyCheck({ f, onError }: { f: Family; onError: (s: string) => void }) {
   const [urls, setUrls] = useState<{ husband?: string; wife?: string }>({});
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     (['husband', 'wife'] as const).forEach((who) =>
       getDownloadURL(ref(storage, `ids/${f.id}/${who}.jpg`)).then((u) => setUrls((p) => ({ ...p, [who]: u }))).catch(() => setUrls((p) => ({ ...p, [who]: '' }))));
   }, [f.id]);
-  async function review(approve: boolean) {
-    setBusy(approve ? 'yes' : 'no');
-    try { await httpsCallable(functions, 'reviewFamily')({ familyId: f.id, approve, note }); } catch (e) { onError(errorText(e)); setBusy(null); }
-  }
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: c.soft, paddingTop: 14, gap: 10 }}>
       <Row>
         <Txt bold size={17}>{f.familyName ? `${f.familyName} family` : `${f.husbandName} & ${f.wifeName}`}</Txt>
-        <Pill text={f.neighborhood} tone="warn" />
+        <Row style={{ gap: 6 }}><Pill text={f.neighborhood} tone="muted" /><Pill text={VERIFY[f.status]?.text ?? f.status} tone={VERIFY[f.status]?.tone ?? 'warn'} /></Row>
       </Row>
       <Txt muted>{f.husbandName} · {f.wifeName} · {f.address} · {f.phone}{f.email ? ` · ${f.email}` : ''}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
@@ -68,17 +65,13 @@ function FamilyCheck({ f, onError }: { f: Family; onError: (s: string) => void }
         ))}
       </View>
       <Txt size={13} muted>Check that the names match, the photos are clear and the address is real.</Txt>
-      <Field label="Note to the family if you don’t approve (optional)" value={note} onChangeText={setNote} />
-      <Row style={{ justifyContent: 'flex-start' }}>
-        <Btn kind="ok" title="Approve" onPress={() => review(true)} busy={busy === 'yes'} />
-        <Btn kind="ghost" title="Don’t approve" onPress={() => review(false)} busy={busy === 'no'} />
-      </Row>
+      {f.status === 'needs_info' ? <Txt color={c.sunInk}>Asked for more info: “{f.reviewNote}”</Txt> : null}
+      <Decision kind="family" id={f.id} status={f.status} />
     </View>
   );
 }
 
 function GirlCheck({ g, onError }: { g: Girl; onError: (s: string) => void }) {
-  const [busy, setBusy] = useState<string | null>(null);
   const [idUrl, setIdUrl] = useState<string | null | undefined>(g.selfManaged ? undefined : null);
   const [fullName, setFullName] = useState('');
   useEffect(() => {
@@ -86,10 +79,6 @@ function GirlCheck({ g, onError }: { g: Girl; onError: (s: string) => void }) {
     getDownloadURL(ref(storage, `ids/${g.parentId}/self.jpg`)).then(setIdUrl).catch(() => setIdUrl(''));
     getDoc(doc(db, 'parents', g.parentId)).then((p) => setFullName(p.data()?.name ?? '')).catch(() => undefined);
   }, [g.selfManaged, g.parentId]);
-  async function review(approve: boolean) {
-    setBusy(approve ? 'yes' : 'no');
-    try { await httpsCallable(functions, 'reviewSitter')({ sitterId: g.id, approve }); } catch (e) { onError(errorText(e)); setBusy(null); }
-  }
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: c.soft, paddingTop: 12, gap: 8 }}>
       <Row>
@@ -104,10 +93,9 @@ function GirlCheck({ g, onError }: { g: Girl; onError: (s: string) => void }) {
         </View>
       )}
       <Txt muted>{g.neighborhood ?? ''} · {g.phone || 'no phone'} · walks up to {g.maxWalkMinutes} min · from ${Math.round(g.minRateCents / 100)}/hour{g.languages?.length ? ` · speaks ${g.languages.join(', ')}` : ''}</Txt>
-      <Row style={{ justifyContent: 'flex-start' }}>
-        <Btn kind="ok" small title="Approve" onPress={() => review(true)} busy={busy === 'yes'} />
-        <Btn kind="ghost" small title="Don’t approve" onPress={() => review(false)} busy={busy === 'no'} />
-      </Row>
+      <Txt size={14} color={g.selfManaged || g.parentalConsent ? c.tealDeep : c.bad}>{g.selfManaged ? 'Signed up herself (18+): no parent consent needed.' : g.parentalConsent ? '✓ Her parent gave consent and manages her account (she is under 18).' : '✗ Parent consent is missing. Don’t approve.'}</Txt>
+      {g.status === 'needs_info' ? <Txt color={c.sunInk}>Asked for more info: “{g.reviewNote}”</Txt> : null}
+      <Decision kind="sitter" id={g.id} status={g.status} />
     </View>
   );
 }

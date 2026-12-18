@@ -1,5 +1,5 @@
 /** Overview: how many jobs came up, how many were taken, how much money came in. */
-import { collection, doc, getCountFromServer, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
@@ -7,6 +7,7 @@ import { db } from '@/lib/firebase';
 import { count, Counters, dayNum, money, shortDate, takeRate, todayNY } from '@/lib/format';
 import { Btn, Grid, LivePill, Page, Panel, Row, Stat, Tabs, Txt } from '@/ui/kit';
 import { ClearBookings, TestModeSwitch } from '@/ui/test-mode';
+import { ControlCenter } from '@/ui/control';
 import { c, f } from '@/ui/theme';
 
 type Period = 'today' | '7' | '30' | 'all';
@@ -36,11 +37,10 @@ export default function Overview() {
   const [days, setDays] = useState<Day[]>([]);
   const [all, setAll] = useState<Day | null>(null);
   const [live, setLive] = useState({ open: 0, onWay: 0, there: 0 });
-  const [people, setPeople] = useState<Record<string, number>>({});
   const { width } = useWindowDimensions();
   const [tick, setTick] = useState(0); // bump to load everything again
   const [updated, setUpdated] = useState(new Date());
-  // The people counts don't update live by themselves, so load them again every 30 seconds.
+  // The counts don't update live by themselves, so load them again every 30 seconds.
   useEffect(() => { const t = setInterval(() => { setTick((n) => n + 1); setUpdated(new Date()); }, 30_000); return () => clearInterval(t); }, []);
 
   useEffect(() => {
@@ -50,14 +50,6 @@ export default function Overview() {
       const st = q.docs.map((d) => d.data().status as string);
       setLive({ open: st.filter((x) => x === 'open').length, onWay: st.filter((x) => x === 'accepted').length, there: st.filter((x) => x === 'arrived').length });
     });
-    const counts: [string, string, string?][] = [
-      ['familiesVerified', 'families', 'verified'], ['familiesPending', 'families', 'pending'],
-      ['girlsApproved', 'sitters', 'approved'], ['girlsPending', 'sitters', 'pending'], ['fathers', 'parents'],
-    ];
-    Promise.all(counts.map(async ([key, col, status]) => {
-      const q = status ? query(collection(db, col), where('status', '==', status)) : collection(db, col);
-      return [key, (await getCountFromServer(q)).data().count] as const;
-    })).then((r) => setPeople(Object.fromEntries(r))).catch(() => {});
     return () => { a(); b(); lv(); };
   }, [tick]);
 
@@ -92,6 +84,8 @@ export default function Overview() {
         </Row>
       </View>
       <TestModeSwitch />
+      <ControlCenter tick={tick} />
+      <Text style={s.group}>ACTIVITY</Text>
       <View style={s.lead}>
         <View style={s.leadRing} pointerEvents="none" />
         <Text style={s.leadEyebrow}>{periodName.toUpperCase()}</Text>
@@ -128,13 +122,6 @@ export default function Overview() {
           <LiveRow color={c.teal} label="Girls on the way" n={live.onWay} />
           <LiveRow color={c.plum} label="Girls at a family now" n={live.there} />
         </Panel>
-        <Panel title="People" style={{ flex: 1, minWidth: 260 }}>
-          <LiveRow color={c.coral} label="Families approved" n={people.familiesVerified ?? 0} />
-          <LiveRow color={c.sun} label="Families waiting for a check" n={people.familiesPending ?? 0} />
-          <LiveRow color={c.teal} label="Girls approved" n={people.girlsApproved ?? 0} />
-          <LiveRow color={c.sun} label="Girls waiting for approval" n={people.girlsPending ?? 0} />
-          <LiveRow color={c.plum} label="Parents signed up" n={people.fathers ?? 0} />
-        </Panel>
       </View>
 
       <Panel title={`By neighborhood, ${periodName}`}>
@@ -169,6 +156,7 @@ function LiveRow({ color, label, n }: { color: string; label: string; n: number 
 }
 
 const s = StyleSheet.create({
+  group: { fontFamily: f.bold, fontSize: 12, letterSpacing: 1.2, color: c.muted, marginTop: 4 },
   hello: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 },
   helloSmall: { fontFamily: f.semi, fontSize: 13, color: c.muted, textTransform: 'uppercase', letterSpacing: 0.8 },
   helloBig: { fontFamily: f.heavy, fontSize: 22, color: c.ink, letterSpacing: -0.4 },

@@ -1,16 +1,16 @@
 /** Every booking, newest first. Tap one to see the address, phones and the girl. */
 import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { db, functions } from '@/lib/firebase';
 import { dollars, JOB_STATUS, shortDate, timeLabel } from '@/lib/format';
 import { errorText } from '@/lib/session';
-import { Btn, Empty, ErrorText, Loading, Page, Panel, Pill, Row, Tabs, Txt } from '@/ui/kit';
+import { Btn, Empty, ErrorText, Field, Loading, Page, Panel, Pill, Row, Tabs, Txt } from '@/ui/kit';
 import { c } from '@/ui/theme';
 
-type Filter = 'all' | 'open' | 'accepted' | 'completed' | 'cancelled' | 'expired';
+type Filter = 'all' | 'open' | 'accepted' | 'arrived' | 'completed' | 'cancelled' | 'expired';
 interface Job {
   id: string; familyName: string; date: string; startTime: string; hours: number; kids: number; neighborhood: string; status: string;
   payment?: { status: string; error?: string }; payout?: { status: string }; problem?: { note: string; by: string; resolved?: string } | null;
@@ -21,19 +21,27 @@ export default function Bookings() {
   const [filter, setFilter] = useState<Filter>('all');
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
   useEffect(() => {
     const base = collection(db, 'jobs');
-    const q = filter === 'all' ? query(base, orderBy('startAt', 'desc'), limit(100)) : query(base, where('status', '==', filter), orderBy('startAt', 'desc'), limit(100));
+    const q = filter === 'all' ? query(base, orderBy('startAt', 'desc'), limit(500)) : query(base, where('status', '==', filter), orderBy('startAt', 'desc'), limit(500));
     return onSnapshot(q, (s) => setJobs(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Job, 'id'>) }))), () => setJobs([]));
   }, [filter]);
 
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!jobs || !q) return jobs;
+    return jobs.filter((j) => [j.familyName, j.sitterName, j.neighborhood, j.code, j.date, j.payment?.status].some((v) => typeof v === 'string' && v.toLowerCase().includes(q)));
+  }, [jobs, search]);
+
   return (
     <Page title="Bookings" right={<Tabs value={filter} onChange={(v) => { setJobs(null); setFilter(v); }} options={[
-      { value: 'all', label: 'All' }, { value: 'open', label: 'Looking' }, { value: 'accepted', label: 'Taken' },
+      { value: 'all', label: 'All' }, { value: 'open', label: 'Looking' }, { value: 'accepted', label: 'Taken' }, { value: 'arrived', label: 'In progress' },
       { value: 'completed', label: 'Done' }, { value: 'cancelled', label: 'Cancelled' }, { value: 'expired', label: 'Nobody free' },
     ]} />}>
-      <Panel>
-        {jobs === null ? <Loading /> : jobs.length === 0 ? <Empty text="No bookings here." /> : jobs.map((j) => (
+      <Field label="Search bookings" placeholder="Family, babysitter, area, job number or date (2026-12-20)" value={search} onChangeText={setSearch} />
+      <Panel title={shown ? `${shown.length} booking${shown.length === 1 ? '' : 's'}` : undefined}>
+        {shown === null ? <Loading /> : shown.length === 0 ? <Empty text="No bookings here." /> : shown.map((j) => (
           <JobRow key={j.id} j={j} open={open === j.id} onToggle={() => setOpen(open === j.id ? null : j.id)} />
         ))}
       </Panel>

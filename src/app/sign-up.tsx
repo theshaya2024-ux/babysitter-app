@@ -1,13 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, DocumentData, DocumentReference, serverTimestamp, setDoc } from 'firebase/firestore';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { auth, db } from '@/lib/firebase';
 import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { errorText, Role, useSession } from '@/lib/session';
 import { TERMS_VERSION } from '@/lib/terms';
+import { rememberRef } from '@/lib/referral';
 import { Button, Card, ErrorText, Field, P, Screen, Select } from '@/ui/kit';
 import { Step } from '@/ui/steps';
 import { colors, fonts, radius, space } from '@/ui/theme';
@@ -27,7 +28,9 @@ type FieldKey = 'name' | 'husband' | 'wife' | 'phone' | 'address' | 'email' | 'p
  * (What is saved to Firebase and where people go next is unchanged — only the layout and messages are new.)
  */
 export default function SignUp() {
-  const params = useLocalSearchParams<{ role?: string }>();
+  const params = useLocalSearchParams<{ role?: string; ref?: string }>();
+  // Came from a friend's invite link: keep the code for the family details page.
+  useEffect(() => { if (params.ref) rememberRef(params.ref); }, [params.ref]);
   const { refresh } = useSession();
   const [role, setRole] = useState<Role>(params.role === 'parent' || params.role === 'sitter' ? params.role : 'family');
   const [name, setName] = useState('');

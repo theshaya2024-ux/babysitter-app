@@ -12,11 +12,13 @@ import { errorText, useSession } from '@/lib/session';
 import { AlertsBox } from '@/ui/alerts';
 import { BookingCard, OfferCard } from '@/ui/cards';
 import { TestBanner } from '@/ui/test-banner';
+import { FinishedToReview } from '@/ui/reviews';
+import { RatingBadge, StatusNotice } from '@/ui/trust';
 import { Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pill, Progress, Row, Screen, Section } from '@/ui/kit';
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
-interface Me { firstName: string; status: string }
-interface Offer { id: string; walkMinutes: number; summary: { date: string; startTime: string; hours: number; kids: number; ages?: Ages; area: string; sitterPerHourCents: number; sitterTotalCents: number; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
+interface Me { firstName: string; status: string; reviewNote?: string; rating?: { avg: number; count: number } }
+interface Offer { id: string; walkMinutes: number; familyRating?: { avg: number; count: number }; summary: { date: string; startTime: string; hours: number; kids: number; ages?: Ages; area: string; sitterPerHourCents: number; sitterTotalCents: number; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
 interface Job { id: string; date: string; startTime: string; hours: number; status: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean }
 
 /** Home for a babysitter 18+: new jobs near her, her jobs, and her bank. */
@@ -72,7 +74,8 @@ export default function SitterHome() {
       <ErrorText text={error} />
       {me.status === 'pending' && (
         <Card accent="gold"><Row><H2>We’re checking your ID</H2><Pill text="In review" tone="lamp" dot /></Row><P muted>Usually within a day. You’ll start getting jobs once you’re approved.</P></Card>)}
-      {me.status === 'blocked' && <Card tone="bad"><H2>Not approved</H2><P>Please contact us.</P></Card>}
+      <StatusNotice status={me.status} note={me.reviewNote} fixTitle="Update my settings and ID" onFix={me.status === 'suspended' ? undefined : () => router.push('/sitter/profile')} />
+      {me.rating?.count ? <Row><Text style={st.quiet}>Your rating from families</Text><RatingBadge rating={me.rating} /></Row> : null}
       {me.status === 'paused' && (
         <Card><Row><H2>Job alerts are paused</H2><Pill text="Paused" tone="muted" /></Row><P muted>Turn them back on in My settings.</P></Card>)}
 
@@ -89,7 +92,7 @@ export default function SitterHome() {
           <OfferCard key={o.id} area={o.summary.area}
             when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
             where={`${o.summary.hours} hours · ${kidsLabel(o.summary.kids, o.summary.ages)}`}
-            pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes} note={feeNote(o.summary, 'you')}>
+            pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes} note={feeNote(o.summary, 'you')} familyRating={o.familyRating}>
             <View style={{ flex: 2, minWidth: 160 }}><Button size="lg" title="Take this job" onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
             <View style={{ flex: 1, minWidth: 90 }}><Button size="lg" kind="outline" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>
           </OfferCard>
@@ -123,6 +126,8 @@ export default function SitterHome() {
         ))}
       </Section>
 
+      <FinishedToReview uid={user.uid} />
+
       {/* 3. Bank and payment status */}
       {test ? (
         <Section title="Payments"><TestBanner text="We’re testing the app, so no bank is needed and no real pay is sent." /></Section>
@@ -153,6 +158,7 @@ export default function SitterHome() {
       <Section title="Profile and availability">
         <ListGroup>
           <ListRow title="My settings" subtitle="Availability, pay, walking distance and photo ID" onPress={() => router.push('/sitter/profile')} />
+          <ListRow title="Help & support" subtitle="Report a problem, a safety concern, or ask a question" onPress={() => router.push('/help')} />
           <ListRow title="Delete account" subtitle="Remove your account and details" onPress={() => router.push('/delete-account')} />
           <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
         </ListGroup>

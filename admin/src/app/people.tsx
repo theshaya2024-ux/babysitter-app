@@ -8,6 +8,9 @@ import { db, functions } from '@/lib/firebase';
 import { errorText } from '@/lib/session';
 import { Btn, Empty, ErrorText, Field, Page, Panel, Pill, Row, Tabs, Txt } from '@/ui/kit';
 import { c } from '@/ui/theme';
+import { Decision } from '@/ui/decision';
+import { BookingHistory } from '@/ui/history';
+import { VERIFY } from '@/lib/status';
 
 type Kind = 'families' | 'sitters' | 'parents' | 'unfinished';
 interface Unfinished { uid: string; email: string; name: string; role: string | null; createdAt: string; reason: string }
@@ -19,11 +22,7 @@ function ago(iso: string): string {
   return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
 }
 type Doc = { id: string } & Record<string, unknown>;
-const STATUS: Record<string, { text: string; tone: 'ok' | 'warn' | 'bad' | 'muted' }> = {
-  verified: { text: 'Approved', tone: 'ok' }, approved: { text: 'Approved', tone: 'ok' }, pending: { text: 'To check', tone: 'warn' },
-  incomplete: { text: 'Not finished', tone: 'muted' }, rejected: { text: 'Not approved', tone: 'bad' }, blocked: { text: 'Blocked', tone: 'bad' },
-  paused: { text: 'Paused', tone: 'muted' },
-};
+const STATUS = VERIFY;
 const CHANNEL: Record<string, string> = { text: 'texts', call: 'phone calls', app: 'app' };
 
 function line(kind: Kind, r: Doc): string {
@@ -46,6 +45,8 @@ export default function People() {
   const [confirm, setConfirm] = useState<string | null>(null); // row waiting for "Yes, delete"
   const [deleting, setDeleting] = useState<string | null>(null);
   const [unfinished, setUnfinished] = useState<Unfinished[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null); // row showing its actions and history
+  const [statusFilter, setStatusFilter] = useState('all');
   const fetchUnfinished = useCallback(() => {
     httpsCallable<object, { accounts: Unfinished[] }>(functions, 'adminUnfinishedAccounts')({})
       .then((r) => setUnfinished(r.data.accounts)).catch((e) => { setError(errorText(e)); setUnfinished([]); });
@@ -65,13 +66,10 @@ export default function People() {
   }, [kind]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) => Object.values(r).some((v) => typeof v === 'string' && v.toLowerCase().includes(q)));
-  }, [rows, search]);
+    return rows.filter((r) => (statusFilter === 'all' || r.status === statusFilter || (statusFilter === 'rejected' && r.status === 'blocked'))
+      && (!q || Object.values(r).some((v) => typeof v === 'string' && v.toLowerCase().includes(q))));
+  }, [rows, search, statusFilter]);
 
-  async function setGirl(id: string, approve: boolean) {
-    try { await httpsCallable(functions, 'reviewSitter')({ sitterId: id, approve }); } catch (e) { setError(errorText(e)); }
-  }
 
   /** Families and parents: delete the whole account. Girls: delete her card (or her account if she signed up herself). */
   async function remove(r: Doc) {
@@ -95,11 +93,17 @@ export default function People() {
   }, [unfinished, search]);
 
   return (
-    <Page title="People" right={<Tabs value={kind} onChange={(k) => { setKind(k); setSearch(''); setUnfinished(null); }} options={[
+    <Page title="People" right={<Tabs value={kind} onChange={(k) => { setKind(k); setSearch(''); setUnfinished(null); setStatusFilter('all'); setOpen(null); }} options={[
       { value: 'families', label: 'Families' }, { value: 'sitters', label: 'Girls' }, { value: 'parents', label: 'Parents' },
       { value: 'unfinished', label: 'Not finished' },
     ]} />}>
-      <Field label="Search" placeholder="Name, phone or neighborhood" value={search} onChangeText={setSearch} />
+      <Field label="Search" placeholder="Name, phone, email, address or neighborhood" value={search} onChangeText={setSearch} />
+      {kind === 'families' || kind === 'sitters' ? (
+        <Tabs value={statusFilter} onChange={setStatusFilter} options={[
+          { value: 'all', label: 'Everyone' }, { value: kind === 'families' ? 'verified' : 'approved', label: 'Approved' }, { value: 'pending', label: 'To check' },
+          { value: 'needs_info', label: 'More info' }, { value: 'suspended', label: 'Suspended' }, { value: 'rejected', label: 'Rejected' },
+        ]} />
+      ) : null}
       <ErrorText text={error} />
       {info ? <Txt bold color={c.teal}>✓ {info}</Txt> : null}
       {kind === 'unfinished' ? (
@@ -136,12 +140,16 @@ export default function People() {
                   {st ? <Pill text={st.text} tone={st.tone} /> : null}
                 </Row>
                 <Txt muted size={14}>{line(kind, r)}</Txt>
+                {r.rating && (r.rating as { count: number }).count ? <Txt size={14} color={c.sunInk}>★ {(r.rating as { avg: number }).avg.toFixed(1)} from {(r.rating as { count: number }).count} review{(r.rating as { count: number }).count === 1 ? '' : 's'}</Txt> : null}
+                {r.reviewNote ? <Txt size={14} muted>Last note: “{String(r.reviewNote)}”</Txt> : null}
+                {open === r.id && (
+                  <View style={{ backgroundColor: c.bg, borderRadius: 12, padding: 12, gap: 12, marginTop: 6 }}>
+                    {kind !== 'parents' ? <Decision kind={kind === 'families' ? 'family' : 'sitter'} id={r.id} status={String(r.status)} onDone={(m) => setInfo(m)} /> : null}
+                    <BookingHistory field={kind === 'families' ? 'familyId' : kind === 'sitters' ? 'sitterId' : 'parentId'} id={r.id} />
+                  </View>
+                )}
                 <Row style={{ justifyContent: 'flex-start', marginTop: 4, gap: 8, flexWrap: 'wrap' }}>
-                  {kind === 'sitters' && r.status !== 'pending' ? (
-                    r.status === 'approved' || r.status === 'paused'
-                      ? <Btn small kind="ghost" title="Block" onPress={() => setGirl(r.id, false)} />
-                      : <Btn small kind="ok" title="Approve" onPress={() => setGirl(r.id, true)} />
-                  ) : null}
+                  <Btn small kind={open === r.id ? 'primary' : 'ghost'} title={open === r.id ? 'Close' : kind === 'parents' ? 'Booking history' : 'Manage & history'} onPress={() => setOpen(open === r.id ? null : r.id)} />
                   {confirm === r.id ? (
                     <>
                       <Txt size={14} bold color={c.bad}>Delete {name(kind, r)} forever?</Txt>

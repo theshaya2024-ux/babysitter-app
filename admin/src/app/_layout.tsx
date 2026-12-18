@@ -15,11 +15,13 @@ import { c, f } from '@/ui/theme';
 import { UpdateBanner } from '@/ui/update-banner';
 
 const NAV = [
-  { href: '/', label: 'Overview', short: 'Overview' },
+  { href: '/', label: 'Overview', short: 'Home' },
   { href: '/review', label: 'To check', short: 'Check' },
-  { href: '/bookings', label: 'Bookings', short: 'Bookings' },
+  { href: '/bookings', label: 'Bookings', short: 'Jobs' },
   { href: '/people', label: 'People', short: 'People' },
+  { href: '/support', label: 'Support', short: 'Help' },
   { href: '/messages', label: 'Texts & calls', short: 'Texts' },
+  { href: '/more', label: 'Reviews, invites & log', short: 'More' },
 ] as const;
 
 export default function Root() {
@@ -115,11 +117,24 @@ function useToCheck() {
   return n.f + n.s + problems;
 }
 
+/** Support requests with a new message from the person (safety reports count only for owners). */
+function useSupportBadge() {
+  const [n, setN] = useState({ a: 0, b: 0 });
+  useEffect(() => {
+    const t = collection(db, 'tickets');
+    const a = onSnapshot(query(t, where('restricted', '==', false), where('unreadForAdmin', '==', true)), (q) => setN((p) => ({ ...p, a: q.size })), () => undefined);
+    const b = onSnapshot(query(t, where('restricted', '==', true), where('unreadForAdmin', '==', true)), (q) => setN((p) => ({ ...p, b: q.size })), () => undefined);
+    return () => { a(); b(); };
+  }, []);
+  return n.a + n.b;
+}
+
 function Shell() {
   const { width } = useWindowDimensions();
   const wide = width >= 900;
   const path = usePathname();
   const toCheck = useToCheck();
+  const support = useSupportBadge();
   const { user, logOut } = useSession();
   const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
 
@@ -128,6 +143,7 @@ function Shell() {
       style={[wide ? s.side : s.bottom, active(n.href) && (wide ? s.sideOn : s.bottomOn)]}>
       <Text style={[wide ? s.sideText : s.bottomText, active(n.href) && { color: wide ? '#fff' : c.plum }]}>{wide ? n.label : n.short}</Text>
       {n.href === '/review' && toCheck > 0 ? <View style={s.badge}><Text style={s.badgeText}>{toCheck}</Text></View> : null}
+      {n.href === '/support' && support > 0 ? <View style={s.badge}><Text style={s.badgeText}>{support}</Text></View> : null}
     </Pressable>
   ));
 
@@ -177,9 +193,9 @@ const s = StyleSheet.create({
   who: { fontFamily: f.regular, fontSize: 12, color: '#93ab9e', paddingHorizontal: 12 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 10 },
   bottomBar: { backgroundColor: c.panel, borderTopWidth: 1, borderTopColor: c.line },
-  bottom: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12, gap: 4 },
+  bottom: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12, gap: 3 },
   bottomOn: { borderTopWidth: 3, borderTopColor: c.gold, marginTop: -1 },
-  bottomText: { fontFamily: f.semi, fontSize: 13, color: c.muted },
+  bottomText: { fontFamily: f.semi, fontSize: 12, color: c.muted },
   badge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: c.coral, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontFamily: f.bold, fontSize: 12, color: '#fff' },
 });

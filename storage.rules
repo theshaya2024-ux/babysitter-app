@@ -13,9 +13,9 @@ service firebase.storage {
     function notYetApproved(uid, file) {
       return file == 'self.jpg'
         ? !firestore.exists(/databases/(default)/documents/sitters/$(uid))
-          || firestore.get(/databases/(default)/documents/sitters/$(uid)).data.status in ['pending', 'blocked']
+          || firestore.get(/databases/(default)/documents/sitters/$(uid)).data.status in ['pending', 'blocked', 'rejected', 'needs_info']
         : !firestore.exists(/databases/(default)/documents/families/$(uid))
-          || firestore.get(/databases/(default)/documents/families/$(uid)).data.status != 'verified';
+          || firestore.get(/databases/(default)/documents/families/$(uid)).data.status in ['incomplete', 'pending', 'rejected', 'needs_info'];
     }
 
     match /ids/{uid}/{file} {

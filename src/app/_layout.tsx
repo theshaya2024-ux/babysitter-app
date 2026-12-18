@@ -16,10 +16,11 @@ import { UpdateBanner } from '@/ui/update-banner';
 const TITLES: Record<string, string> = {
   index: 'Babysitkinder.com', 'sign-in': 'Sign in', 'sign-up': 'Sign up', 'family/index': 'My family', 'family/profile': 'Family details',
   'family/book': 'Book a babysitter', 'family/job/[id]': 'Booking', 'parent/index': 'My daughters', 'parent/profile': 'Your details', 'parent/daughter': 'Daughter', 'sitter/index': 'My jobs', 'sitter/profile': 'My settings', 'delete-account': 'Delete account', terms: 'Terms of Use', '+not-found': 'Page not found',
+  'help/index': 'Help Center', 'help/new': 'New request', 'help/[id]': 'Your request', 'family/invite': 'Invite a family', 'auth-action': 'Choose a new password',
 };
 
 /** Private pages: someone who is not signed in is sent to the welcome page. */
-const PRIVATE = ['family', 'parent', 'sitter', 'delete-account'];
+const PRIVATE = ['family', 'parent', 'sitter', 'delete-account', 'help'];
 const AREAS = ['family', 'parent', 'sitter'];
 function SignInGuard() {
   const { loading, user, role } = useSession();

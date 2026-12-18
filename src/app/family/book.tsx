@@ -47,7 +47,7 @@ export default function Book() {
     if (!user) return;
     getDoc(doc(db, 'families', user.uid)).then((s) => {
       const f = s.data();
-      setFreeUsed(f?.freeBookingsUsed ?? 0);
+      setFreeUsed((f?.freeBookingsUsed ?? 0) - (f?.bonusFreeBookings ?? 0)); // invite rewards = extra bookings with no fee
       setReady(f?.status === 'verified' && Boolean(f?.card));
     }).catch(() => setReady(false));
   }, [user]);

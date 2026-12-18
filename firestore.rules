@@ -11,6 +11,8 @@ service cloud.firestore {
     function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
     function str(v, max) { return v is string && v.size() <= max; }
     function newKeysOnly(keys) { return request.resource.data.keys().hasOnly(keys); }
+    // Owner admins see everything; staff admins (admins/<uid>.role == "staff") can't open safety reports.
+    function isOwner() { return isAdmin() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'owner') != 'staff'; }
     function myRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
 
     // Admin list: create the doc admins/<your user id> by hand in the Firebase console.
@@ -47,12 +49,12 @@ service cloud.firestore {
         && newKeysOnly(familyFields().concat(['freeBookingsUsed']))
         && request.resource.data.status in ['incomplete', 'pending']
         && request.resource.data.freeBookingsUsed == 0;
-      // The family may only move itself from "incomplete"/"rejected" to "pending" (asking for a check).
+      // The family may only move itself from "incomplete"/"rejected"/"needs_info" to "pending" (asking for a check).
       allow update: if isMe(uid) && validFamily(request.resource.data) && onlyChanges(familyFields())
         && (request.resource.data.status == resource.data.status
-            || (resource.data.status in ['incomplete', 'rejected'] && request.resource.data.status == 'pending'))
-        // After approval the address is locked; moving means contacting the admin.
-        && (resource.data.status != 'verified' || request.resource.data.address == resource.data.address);
+            || (resource.data.status in ['incomplete', 'rejected', 'needs_info'] && request.resource.data.status == 'pending'))
+        // After approval (or while on hold) the address is locked; moving means contacting the admin.
+        && (!(resource.data.status in ['verified', 'suspended']) || request.resource.data.address == resource.data.address);
     }
 
     // Alerts for one person. Written by the server; the person can only mark them as seen.
@@ -81,7 +83,8 @@ service cloud.firestore {
           && d.maxWalkMinutes in [5, 10, 15, 20, 30]
           && d.minRateCents is int && d.minRateCents >= 0 && d.minRateCents <= 5000
           && d.days is list && d.days.size() <= 7 && str(d.get('notes', ''), 500)
-          && d.get('languages', []) is list && d.get('languages', []).size() <= 2 && d.get('languages', []).hasOnly(['English', 'Yiddish']);
+          && d.get('languages', []) is list && d.get('languages', []).size() <= 2 && d.get('languages', []).hasOnly(['English', 'Yiddish'])
+          && d.get('times', []) is list && d.get('times', []).size() <= 3 && d.get('times', []).hasOnly(['morning', 'afternoon', 'evening']);
       }
       // Before a babysitter 18+ has a card, she may look it up under her own id (it just comes back empty).
       allow read: if (signedIn() && (resource == null ? id == request.auth.uid : resource.data.parentId == request.auth.uid)) || isAdmin();
@@ -96,12 +99,12 @@ service cloud.firestore {
         // a babysitter 18+ has exactly one card, saved under her own user id
         && (request.resource.data.get('selfManaged', false) == false || id == request.auth.uid)
         && newKeysOnly(['parentId', 'firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status',
-                        'parentalConsent', 'selfManaged', 'idUploaded', 'notes', 'languages', 'createdAt', 'updatedAt'])
+                        'parentalConsent', 'selfManaged', 'idUploaded', 'notes', 'languages', 'times', 'createdAt', 'updatedAt'])
         && validSitter(request.resource.data) && request.resource.data.status == 'pending'
         && request.resource.data.parentalConsent == true;
       // The father can edit her settings and pause/unpause her, but not approve her.
       allow update: if signedIn() && resource.data.parentId == request.auth.uid && validSitter(request.resource.data)
-        && onlyChanges(['firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status', 'notes', 'languages', 'updatedAt'])
+        && onlyChanges(['firstName', 'age', 'phone', 'channel', 'maxWalkMinutes', 'minRateCents', 'days', 'status', 'notes', 'languages', 'times', 'updatedAt'])
         && (resource.data.get('selfManaged', false) == false || request.resource.data.age >= 18)
         && (request.resource.data.status == resource.data.status
             || (resource.data.status in ['approved', 'paused'] && request.resource.data.status in ['approved', 'paused']));
@@ -131,6 +134,34 @@ service cloud.firestore {
     match /stats/{id} { allow read: if isAdmin(); allow write: if false; }
     match /statsDays/{day} { allow read: if isAdmin(); allow write: if false; }
     match /statsEvents/{id} { allow read, write: if false; }
+
+    // Every admin decision (approve, reject, suspend, reviews, support). Written by the server only.
+    match /auditLogs/{id} { allow read: if isAdmin(); allow write: if false; }
+
+    // Reviews after a finished booking. Seen by the writer, the person it is about, and the admin.
+    match /reviews/{id} {
+      allow read: if signedIn() && (resource.data.fromUid == request.auth.uid || resource.data.aboutUid == request.auth.uid) || isAdmin();
+      allow write: if false;
+    }
+
+    // Help Center requests. Safety reports are only for owner admins.
+    function canSeeTicket(t) { return signedIn() && (t.uid == request.auth.uid || (isAdmin() && (t.restricted == false || isOwner()))); }
+    match /tickets/{id} {
+      allow read: if canSeeTicket(resource.data);
+      allow update: if signedIn() && resource.data.uid == request.auth.uid && onlyChanges(['unreadForUser']) && request.resource.data.unreadForUser == false;
+      allow create, delete: if false;
+      match /messages/{m} {
+        allow read: if canSeeTicket(get(/databases/$(database)/documents/tickets/$(id)).data);
+        allow write: if false;
+      }
+    }
+
+    // Invites between families. Codes are looked up only by the server.
+    match /referrals/{uid} {
+      allow read: if isMe(uid) || (signedIn() && resource.data.referrerUid == request.auth.uid) || isAdmin();
+      allow write: if false;
+    }
+    match /referralCodes/{code} { allow read, write: if false; }
 
     // Messages waiting for / sent to the phone-text company.
     match /outbox/{id} {

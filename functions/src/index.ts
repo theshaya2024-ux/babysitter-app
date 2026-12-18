@@ -10,87 +10,26 @@
  *   - payments       card hold when booking, charge when both say "done", pay the parent
  *   - admin tools    approve families (after checking IDs) and babysitters
  */
-import { initializeApp } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
 import { getAuth } from "firebase-admin/auth";
-import { FieldValue, getFirestore, Timestamp, Transaction } from "firebase-admin/firestore";
-import { setGlobalOptions } from "firebase-functions/v2";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall, onRequest, CallableRequest } from "firebase-functions/v2/https";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { defineSecret, defineString } from "firebase-functions/params";
 import * as logger from "firebase-functions/logger";
 
 import { quote, FeeMode, PriceError } from "./pricing";
-import { findMatches, dayOfWeek, SitterForMatch } from "./matching";
+import { findMatches, dayOfWeek, overlaps, partsOf, SitterForMatch } from "./matching";
+import { rewardReferral, setVerification } from "./features";
 import { LatLng, NEIGHBORHOODS } from "./geo";
 import * as gw from "./gateway";
 import { statsDelta } from "./stats";
-import { makePayments, Payments } from "./payments";
+import { db, GATEWAY_URL, GATEWAY_SIGNING_SECRET, GATEWAY_INBOUND_KEY, MAPS_KEY, STRIPE_KEY, STRIPE_WEBHOOK_SECRET, EXPO_PUSH_URL, APP_URL, PAY, pay, testMode, isAdmin, requireAuth, rateLimit, requireAdmin, queue, notify, resetTestCache } from "./core";
 import { endOf, holdNow, readyToCharge, HOLD_WINDOW_MS, AUTO_CONFIRM_MS } from "./billing";
 import { dateLabel, isHhmm, isIsoDate, localToDate, nowLabel, timeLabel, todayLocal } from "./time";
 
-initializeApp();
-const db = getFirestore();
-setGlobalOptions({ maxInstances: 10, region: "us-east4" });
+export * from "./features";
 
-const GATEWAY_URL = defineString("GATEWAY_OUTBOUND_URL", { default: "", description: "Where we POST texts/calls for the phone company. Empty = keep them in the outbox only." });
-const GATEWAY_SIGNING_SECRET = defineSecret("GATEWAY_SIGNING_SECRET");
-const GATEWAY_INBOUND_KEY = defineSecret("GATEWAY_INBOUND_KEY");
-const MAPS_KEY = defineSecret("GOOGLE_MAPS_API_KEY");
-const STRIPE_KEY = defineSecret("STRIPE_SECRET_KEY"); // "fake" on the emulator
-const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
-// Optional settings in functions/.env (with sensible defaults, so nothing asks at deploy time).
-const EXPO_PUSH_URL = { value: () => process.env.EXPO_PUSH_URL || "https://exp.host/--/api/v2/push/send" }; // Expo's phone-alert service
-const APP_URL = { value: () => process.env.APP_URL || "https://babysitkinder.com" }; // the public website (Stripe sends people back here)
-const PAY = { secrets: [STRIPE_KEY] };
-let payments: Payments | null = null;
-const pay = () => (payments ??= makePayments(STRIPE_KEY.value()));
-
-// ---------- helpers ----------
-
-/**
- * TEST MODE (switched on/off by the admin, saved in config/app): for trying the app with real
- * people before going live. No IDs, no card and no bank are needed, and no real money moves:
- * bookings made in test mode are marked payment.test and never touch Stripe.
- */
-let testCache: { on: boolean; at: number } | null = null;
-async function testMode(): Promise<boolean> {
-  if (testCache && Date.now() - testCache.at < 15_000) return testCache.on;
-  const on = (await db.doc("config/app").get()).data()?.testMode === true;
-  testCache = { on, at: Date.now() };
-  return on;
-}
-async function isAdmin(uid: string | undefined): Promise<boolean> {
-  if (!uid) return false;
-  return (await db.doc(`admins/${uid}`).get()).exists;
-}
-function requireAuth(req: CallableRequest): string {
-  if (!req.auth) throw new HttpsError("unauthenticated", "Please sign in first.");
-  return req.auth.uid;
-}
-/**
- * Simple limit on how often one person (or phone) may do something, so nobody can flood
- * the app with bookings, texts or card pages. Throws "Too many tries" when over the limit.
- */
-async function rateLimit(who: string, action: string, max: number, windowMs: number): Promise<void> {
-  const ref = db.doc(`rateLimits/${action}_${who.replace(/[^\w+-]/g, "_")}`);
-  const ok = await db.runTransaction(async (tx) => {
-    const d = (await tx.get(ref)).data();
-    const now = Date.now();
-    const fresh = !d || now - d.start > windowMs;
-    const count = fresh ? 1 : d.count + 1;
-    tx.set(ref, { start: fresh ? now : d.start, count, expireAt: Timestamp.fromMillis(now + windowMs + 864e5) });
-    return count <= max;
-  });
-  if (!ok) throw new HttpsError("resource-exhausted", "Too many tries. Please wait a little and try again.");
-}
-
-async function requireAdmin(req: CallableRequest): Promise<string> {
-  const uid = requireAuth(req);
-  if (!(await isAdmin(uid))) throw new HttpsError("permission-denied", "Admins only.");
-  return uid;
-}
 
 interface JobDoc {
   familyId: string; familyName: string; code: string;
@@ -118,28 +57,12 @@ function summaryOf(job: JobDoc): gw.JobSummary {
   };
 }
 
-/** Queue a text or call. The sendOutbox trigger delivers it to the phone/text company. */
-function queue(tx: Transaction | null, msg: Omit<gw.Outbound, "id" | "createdAt">) {
-  const ref = db.collection("outbox").doc();
-  const data = { ...msg, id: ref.id, createdAt: new Date().toISOString(), status: "queued", attempts: 0 };
-  return tx ? tx.set(ref, data) : ref.set(data);
-}
 
 /** "1 minute", "5 minutes". */
 const walkText = (m: number) => `${m} minute${m === 1 ? "" : "s"}`;
 /** First letter uppercase, for alert text that starts with a word like "tomorrow". */
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/**
- * An alert for one person: shown in their app (alerts box) and sent to their phone.
- * `link` is the app page to open when they tap it.
- */
-function notify(tx: Transaction | null, uid: string | null | undefined, a: { title: string; body: string; link?: string; jobId?: string }) {
-  if (!uid) return;
-  const ref = db.collection("notifications").doc();
-  const data = { uid, ...a, read: false, createdAt: FieldValue.serverTimestamp() };
-  return tx ? tx.set(ref, data) : ref.set(data);
-}
 
 async function geocode(address: string, neighborhood: string): Promise<{ location: LatLng | null; exact: boolean }> {
   const key = MAPS_KEY.value();
@@ -232,7 +155,9 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
   const jobRef = db.collection("jobs").doc();
   const priceFor = (fam: FirebaseFirestore.DocumentData) => {
     try {
-      return quote({ rateCents: Number(d.rateCents), hours: Number(d.hours), feeMode: d.feeMode, freeBookingsUsed: fam.freeBookingsUsed ?? 0 });
+      // Invite rewards (bonusFreeBookings) give extra bookings with no transaction fee.
+      const used = (fam.freeBookingsUsed ?? 0) - (fam.bonusFreeBookings ?? 0); // below FREE_BOOKINGS (even below 0) = no fee
+      return quote({ rateCents: Number(d.rateCents), hours: Number(d.hours), feeMode: d.feeMode, freeBookingsUsed: used });
     } catch (e) {
       if (e instanceof PriceError) throw new HttpsError("invalid-argument", e.message);
       throw e;
@@ -241,10 +166,12 @@ export const createJob = onCall(PAY, async (req: CallableRequest<CreateJobInput>
   const test = await testMode();
   const check = (fam: FirebaseFirestore.DocumentData | undefined) => {
     if (!fam) throw new HttpsError("failed-precondition", "Finish your family sign-up first.");
+    if (fam.status === "suspended") throw new HttpsError("failed-precondition", "Your account is on hold. Please contact us through Help.");
     if (test) { // test mode: no IDs or card needed
       if (!fam.location) throw new HttpsError("failed-precondition", "We couldn't find your address. Check it in your profile.");
       return fam;
     }
+    if (fam.status === "needs_info") throw new HttpsError("failed-precondition", "We need a little more information before you can book. Please check your home page.");
     if (fam.status !== "verified") throw new HttpsError("failed-precondition", "Your IDs are still being checked. You can book once you're approved.");
     if (!fam.location) throw new HttpsError("failed-precondition", "We couldn't find your address. Check it in your profile.");
     if (!fam.card?.paymentMethodId || !fam.stripeCustomerId) throw new HttpsError("failed-precondition", "Add a card first. Nothing is charged until the job is done.");
@@ -315,15 +242,19 @@ async function dispatch(jobId: string, job: JobDoc): Promise<number> {
     const s = d.data();
     return {
       id: d.id, parentId: s.parentId, status: s.status, location: s.location ?? null,
-      maxWalkMinutes: s.maxWalkMinutes ?? 10, minRateCents: s.minRateCents ?? 0, days: s.days ?? [],
+      maxWalkMinutes: s.maxWalkMinutes ?? 10, minRateCents: s.minRateCents ?? 0, days: s.days ?? [], times: s.times ?? [],
       channel: s.channel ?? "text", firstName: s.firstName, phone: s.phone, selfManaged: s.selfManaged === true,
     };
   });
-  // Skip girls already booked that night.
+  // Skip girls already booked at a time that overlaps this job.
   const booked = await db.collection("jobs").where("date", "==", job.date).where("status", "in", ["accepted", "arrived"]).get();
-  const busy = new Set(booked.docs.map((d) => d.data().sitterId as string));
+  const busy = new Set(booked.docs.filter((d) => {
+    const b = d.data();
+    return overlaps(job.startAt.toMillis(), job.endAt.toMillis(), b.startAt?.toMillis?.() ?? 0, b.endAt?.toMillis?.() ?? Number.MAX_SAFE_INTEGER);
+  }).map((d) => d.data().sitterId as string));
+  const familyRating = (await db.doc(`families/${job.familyId}`).get()).data()?.rating;
 
-  const matches = findMatches({ location: job.location, sitterPerHourCents: job.sitterPerHourCents, day: dayOfWeek(job.date) }, sitters, busy);
+  const matches = findMatches({ location: job.location, sitterPerHourCents: job.sitterPerHourCents, day: dayOfWeek(job.date), parts: partsOf(job.startTime, job.hours) }, sitters, busy);
   const summary = summaryOf(job);
   const batch = db.batch();
   for (const m of matches) {
@@ -333,6 +264,8 @@ async function dispatch(jobId: string, job: JobDoc): Promise<number> {
       jobId, jobCode: job.code, sitterId: s.id, parentId: s.parentId, sitterName: s.firstName,
       phone: s.phone ?? null, channel: s.channel, selfManaged: s.selfManaged, walkMinutes: m.walkMinutes, status: "sent",
       summary: { ...summary, date: job.date, startTime: job.startTime },
+      ...(familyRating?.count ? { familyRating: { avg: familyRating.avg, count: familyRating.count } } : {}),
+      expiresAt: job.startAt, // unanswered offers expire when the job starts
       createdAt: FieldValue.serverTimestamp(),
     });
     batch.set(db.collection("notifications").doc(), {
@@ -376,6 +309,18 @@ async function acceptOffer(offerId: string, via: Via, actorParentId?: string): P
       if (offer.status === "sent") tx.update(offerRef, { status: "taken", respondedAt: FieldValue.serverTimestamp() });
       return gw.takenMessage(summary);
     }
+    // Only an approved babysitter can take a real booking (not pending, on hold or rejected).
+    const sitter = (await tx.get(db.doc(`sitters/${offer.sitterId}`))).data();
+    if (sitter?.status !== "approved") {
+      tx.update(offerRef, { status: "withdrawn", respondedAt: FieldValue.serverTimestamp() });
+      if (actorParentId) throw new HttpsError("failed-precondition", "This babysitter profile isn't approved right now, so it can't take jobs. Please contact us through Help.");
+      return `${gw.BRAND}: Your profile isn't approved right now, so you can't take jobs. Please contact us.`;
+    }
+    // Too late: the job already started.
+    if (job.startAt.toMillis() < Date.now()) {
+      tx.update(offerRef, { status: "expired", respondedAt: FieldValue.serverTimestamp() });
+      return gw.takenMessage(summary);
+    }
     const others = await tx.get(db.collection("offers").where("jobId", "==", offer.jobId).where("status", "==", "sent"));
     const parent = (await tx.get(db.doc(`parents/${offer.parentId}`))).data();
     // All reads are done; writes start here (Firestore requires this order).
@@ -383,6 +328,7 @@ async function acceptOffer(offerId: string, via: Via, actorParentId?: string): P
     tx.update(jobRef, {
       status: "accepted", sitterId: offer.sitterId, parentId: offer.parentId, sitterName: offer.sitterName,
       sitterChannel: offer.channel ?? "text", sitterSelf: offer.selfManaged === true,
+      ...(sitter.rating?.count ? { sitterRating: { avg: sitter.rating.avg, count: sitter.rating.count } } : {}),
       acceptedVia: via, acceptedAt: FieldValue.serverTimestamp(),
     });
     tx.update(offerRef, { status: "accepted", respondedAt: FieldValue.serverTimestamp() });
@@ -422,7 +368,18 @@ async function declineOffer(offerId: string, actorParentId?: string): Promise<vo
   const offer = (await ref.get()).data();
   if (!offer) throw new HttpsError("not-found", "Offer not found.");
   if (actorParentId && offer.parentId !== actorParentId) throw new HttpsError("permission-denied", "This offer is for someone else.");
-  if (offer.status === "sent") await ref.update({ status: "declined", respondedAt: FieldValue.serverTimestamp() });
+  if (offer.status !== "sent") return;
+  await ref.update({ status: "declined", respondedAt: FieldValue.serverTimestamp() });
+  // Everybody who was asked said no: let the family know, so they can change the pay or the time.
+  const [left, job] = await Promise.all([
+    db.collection("offers").where("jobId", "==", offer.jobId).where("status", "==", "sent").limit(1).get(),
+    db.doc(`jobs/${offer.jobId}`).get(),
+  ]);
+  const j = job.data();
+  if (left.empty && j?.status === "open" && !j.allDeclinedTold) {
+    await job.ref.update({ allDeclinedTold: true });
+    await notify(null, j.familyId, { title: "No babysitter could take it", body: `Everyone nearby said no for ${dateLabel(j.date)} at ${timeLabel(j.startTime)}. You can cancel and book again with a higher pay or a different time.`, link: `/family/job/${offer.jobId}`, jobId: offer.jobId });
+  }
 }
 
 async function markArrived(jobId: string, actor: { parentId?: string; familyId?: string; sitterId?: string }): Promise<string> {
@@ -542,6 +499,7 @@ async function finishJob(jobId: string, reason: string): Promise<void> {
       message: `${gw.BRAND}: Job finished. ${dollarsOf(claimed.familyTotalCents)} was charged to your card. Thank you!` });
   }
   await notify(null, claimed.familyId, { title: "Job finished", body: `${dollarsOf(claimed.familyTotalCents)} was charged to your card. Thank you!`, link: `/family/job/${jobId}`, jobId });
+  await rewardReferral(claimed.familyId).catch((e) => logger.error("Invite reward failed", { jobId, e }));
 }
 
 /** Send the girl's pay to her parent's bank, if it is connected. Otherwise it waits. */
@@ -970,7 +928,7 @@ async function eraseAccount(uid: string, byAdmin = false): Promise<void> {
     db.collection("notifications").where("uid", "==", uid).get(),
   ]);
   await deleteRefs([
-    db.doc(`users/${uid}`), db.doc(`families/${uid}`), db.doc(`parents/${uid}`),
+    db.doc(`users/${uid}`), db.doc(`families/${uid}`), db.doc(`parents/${uid}`), db.doc(`referrals/${uid}`),
     ...sitters.docs.map((d) => d.ref), ...offers.docs.map((d) => d.ref), ...alerts.docs.map((d) => d.ref),
   ]);
   await getStorage().bucket().deleteFiles({ prefix: `ids/${uid}/` }).catch((e) => logger.warn("Could not delete ID photos", e));
@@ -1072,47 +1030,24 @@ export const adminSetTestMode = onCall(async (req: CallableRequest<{ on: boolean
   const uid = await requireAdmin(req);
   if (typeof req.data?.on !== "boolean") throw new HttpsError("invalid-argument", "Say on or off.");
   await db.doc("config/app").set({ testMode: req.data.on, testModeBy: uid, testModeAt: FieldValue.serverTimestamp() }, { merge: true });
-  testCache = null;
+  resetTestCache();
   return { ok: true, testMode: req.data.on };
 });
 
+/** Older admin buttons: approve or reject. The full set of decisions is adminSetStatus (in features.ts). */
 export const reviewFamily = onCall(async (req: CallableRequest<{ familyId: string; approve: boolean; note?: string }>) => {
-  await requireAdmin(req);
+  const adminUid = await requireAdmin(req);
   const { familyId, approve } = req.data ?? ({} as { familyId: string; approve: boolean });
-  const note = String(req.data?.note ?? "").slice(0, 300);
   if (typeof familyId !== "string" || typeof approve !== "boolean") throw new HttpsError("invalid-argument", "Missing family.");
-  const ref = db.doc(`families/${familyId}`);
-  const fam = (await ref.get()).data();
-  if (!fam) throw new HttpsError("not-found", "Family not found.");
-  if (approve) {
-    const bucket = getStorage().bucket();
-    const [[h], [w]] = await Promise.all([bucket.file(`ids/${familyId}/husband.jpg`).exists(), bucket.file(`ids/${familyId}/wife.jpg`).exists()]);
-    if (!h || !w) throw new HttpsError("failed-precondition", "Both ID photos are needed before approving.");
-  }
-  await ref.update({ status: approve ? "verified" : "rejected", reviewNote: note, reviewedAt: FieldValue.serverTimestamp() });
-  if (fam.phone) {
-    await queue(null, { type: "family_update", to: { phone: fam.phone, channel: "text" }, replyOptions: [],
-      message: approve ? `${gw.BRAND}: You're approved! You can book a babysitter now.` : `${gw.BRAND}: We couldn't approve your sign-up yet. ${note || "Please check your ID photos."}` });
-  }
+  await setVerification(adminUid, "family", familyId, approve ? "approve" : "reject", req.data?.note);
   return { ok: true };
 });
 
-export const reviewSitter = onCall(async (req: CallableRequest<{ sitterId: string; approve: boolean }>) => {
-  await requireAdmin(req);
+export const reviewSitter = onCall(async (req: CallableRequest<{ sitterId: string; approve: boolean; note?: string }>) => {
+  const adminUid = await requireAdmin(req);
   const { sitterId, approve } = req.data ?? ({} as { sitterId: string; approve: boolean });
   if (typeof sitterId !== "string" || typeof approve !== "boolean") throw new HttpsError("invalid-argument", "Missing babysitter.");
-  const ref = db.doc(`sitters/${sitterId}`);
-  const sitter = (await ref.get()).data();
-  if (!sitter) throw new HttpsError("not-found", "Babysitter not found.");
-  // A babysitter who signed herself up (18+) must have sent a photo ID.
-  if (approve && sitter.selfManaged) {
-    if (!(sitter.age >= 18)) throw new HttpsError("failed-precondition", "She must be 18 or older to sign up herself.");
-    if (!(await testMode())) { // in test mode no ID is needed
-      const [hasId] = await getStorage().bucket().file(`ids/${sitter.parentId}/self.jpg`).exists();
-      if (!hasId) throw new HttpsError("failed-precondition", "She hasn't sent a photo ID yet.");
-    }
-  }
-  await ref.update({ status: approve ? "approved" : "blocked", reviewedAt: FieldValue.serverTimestamp() });
+  await setVerification(adminUid, "sitter", sitterId, approve ? "approve" : "reject", req.data?.note);
   return { ok: true };
 });
 

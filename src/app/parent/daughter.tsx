@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { db } from '@/lib/firebase';
-import { LANGUAGE_OPTIONS, WEEKDAYS } from '@/lib/format';
+import { LANGUAGE_OPTIONS, TIME_OPTIONS, WEEKDAYS } from '@/lib/format';
 import { FeeInfo } from '@/ui/fee-info';
 import { StartOverDialog } from '@/ui/start-over';
 import { errorText, useSession } from '@/lib/session';
@@ -27,6 +27,7 @@ export default function Daughter() {
   const [minRate, setMinRate] = useState(12);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [languages, setLanguages] = useState<string[]>([]);
+  const [times, setTimes] = useState<string[]>([]);
   const [consent, setConsent] = useState(Boolean(id));
   const [busy, setBusy] = useState(false);
   const [startOver, setStartOver] = useState(false);
@@ -41,7 +42,7 @@ export default function Daughter() {
       const d = s.data();
       if (d) {
         setStatus(d.status); setFirstName(d.firstName); setAge(d.age); setPhone(d.phone); setChannel(d.channel);
-        setMaxWalk(d.maxWalkMinutes); setMinRate(Math.round(d.minRateCents / 100)); setDays(d.days ?? []); setLanguages(d.languages ?? []);
+        setMaxWalk(d.maxWalkMinutes); setMinRate(Math.round(d.minRateCents / 100)); setDays(d.days ?? []); setLanguages(d.languages ?? []); setTimes(d.times ?? []);
       }
       setLoaded(true);
     }).catch((e) => { setError(errorText(e)); setLoaded(true); });
@@ -59,7 +60,7 @@ export default function Daughter() {
     setBusy(true); setError(null);
     const data = {
       firstName: firstName.trim(), age, phone: phone.trim(), channel, maxWalkMinutes: maxWalk,
-      minRateCents: minRate * 100, days, languages, updatedAt: serverTimestamp(),
+      minRateCents: minRate * 100, days, languages, times, updatedAt: serverTimestamp(),
     };
     try {
       if (id) await updateDoc(doc(db, 'sitters', id), { ...data, status });
@@ -87,6 +88,7 @@ export default function Daughter() {
       <Choice<number> label="How far can she walk?" value={maxWalk} onChange={setMaxWalk} options={[5, 10, 15, 20, 30].map((m) => ({ value: m, label: `${m} min` }))} />
       <Stepper label="Lowest pay she’ll take" value={minRate} onChange={setMinRate} min={0} max={50} format={(v) => `$${v}/h`} />
       <MultiChoice label="Days she can babysit" options={WEEKDAYS} value={days} onChange={setDays} />
+      <MultiChoice label="Times of day she can babysit (none picked = any time)" options={TIME_OPTIONS} value={times} onChange={setTimes} />
       <MultiChoice label="Languages she speaks" options={LANGUAGE_OPTIONS} value={languages} onChange={setLanguages} />
       <FeeInfo who="her" />
 

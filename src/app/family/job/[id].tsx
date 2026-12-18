@@ -9,6 +9,7 @@ import { PAYMENT_TEXT, useNow } from '@/lib/payments';
 import { errorText } from '@/lib/session';
 import { Button, Card, ErrorText, Field, H2, Loading, MoneyLine, P, Pill, Screen } from '@/ui/kit';
 import { TestBanner } from '@/ui/test-banner';
+import { BookingTracker, RatingBadge, ReviewBox } from '@/ui/trust';
 
 interface Job {
   date: string; startTime: string; hours: number; kids: number; ages?: Ages; status: string; offersSent: number;
@@ -17,6 +18,7 @@ interface Job {
   payment?: { status: string; test?: boolean };
   doneBySitter?: boolean; doneByFamily?: boolean;
   problem?: { note: string; by: string; resolved?: string } | null;
+  sitterRating?: { avg: number; count: number }; reviewedByFamily?: boolean;
 }
 
 /** One booking, updating live: looking → coming → arrived → finished. */
@@ -56,6 +58,7 @@ export default function FamilyJob() {
     <Screen title={dateLabel(job.date)}>
       <Pill text={st.text} tone={st.tone} />
       <P muted>{timeLabel(job.startTime)} · {job.hours} hours · {kidsLabel(job.kids, job.ages)}</P>
+      <Card><BookingTracker status={job.status} payment={job.payment?.status} sitterName={job.sitterName} /></Card>
 
       {job.status === 'open' && (
         <Card tone="lamp">
@@ -66,7 +69,8 @@ export default function FamilyJob() {
       {(job.status === 'accepted' || job.status === 'arrived') && (
         <Card tone="ok">
           <H2>{job.sitterName} {job.status === 'arrived' ? 'is there' : 'is coming'}</H2>
-          <P>Signed up by her parent, and approved by us. Her parent gets updates too.</P>
+          <RatingBadge rating={job.sitterRating} />
+          <P>Her ID was checked and she was approved by us. Her parent gets updates too.</P>
         </Card>
       )}
 
@@ -105,6 +109,7 @@ export default function FamilyJob() {
         <Card tone="lamp"><H2>Problem reported</H2><P>{job.problem.note}</P><P muted>Nothing is charged until we look at it. We’ll be in touch.</P></Card>
       )}
       {job.status === 'completed' && <Card tone="ok"><P>{job.payment?.test ? 'Thank you! Test booking finished. Nothing was charged.' : `Thank you! ${dollars(job.familyTotalCents)} was charged to your card.`}</P></Card>}
+      {job.status === 'completed' && job.sitterName && <ReviewBox jobId={id} about={job.sitterName} done={job.reviewedByFamily} />}
       {(job.status === 'open' || job.status === 'accepted') && (
         confirmCancel ? (
           <Card tone="bad">
@@ -114,6 +119,7 @@ export default function FamilyJob() {
           </Card>
         ) : <Button kind="ghost" title="Cancel booking" onPress={() => setConfirmCancel(true)} />
       )}
+      <Button kind="ghost" title="Need help with this booking?" onPress={() => router.push({ pathname: '/help/new', params: { jobId: id } })} />
     </Screen>
   );
 }

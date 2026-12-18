@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { db, storage } from '@/lib/firebase';
-import { LANGUAGE_OPTIONS, NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES, WEEKDAYS } from '@/lib/format';
+import { LANGUAGE_OPTIONS, NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES, TIME_OPTIONS, WEEKDAYS } from '@/lib/format';
 import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, Choice, ErrorText, Field, Loading, MultiChoice, P, Pill, Row, Screen, Section, Select, Stepper } from '@/ui/kit';
@@ -39,6 +39,7 @@ export default function SitterProfile() {
   const [minRate, setMinRate] = useState(15);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [languages, setLanguages] = useState<string[]>([]);
+  const [times, setTimes] = useState<string[]>([]);
   const [idSent, setIdSent] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [agree, setAgree] = useState(false);
@@ -57,7 +58,7 @@ export default function SitterProfile() {
       if (pd) { setPhone(pd.phone ?? ''); setAddress(pd.address ?? ''); setNeighborhood(pd.neighborhood ?? NEIGHBORHOOD_NAMES[0]); }
       if (sd) {
         setExists(true); setAgree(true); setStatus(sd.status); setAge(sd.age); setChannel(sd.channel); setMaxWalk(sd.maxWalkMinutes);
-        setMinRate(Math.round(sd.minRateCents / 100)); setDays(sd.days ?? []); setLanguages(sd.languages ?? []); setIdSent(Boolean(sd.idUploaded));
+        setMinRate(Math.round(sd.minRateCents / 100)); setDays(sd.days ?? []); setLanguages(sd.languages ?? []); setTimes(sd.times ?? []); setIdSent(Boolean(sd.idUploaded));
       }
       setLoaded(true);
     }).catch((e) => { setError(errorText(e)); setLoaded(true); });
@@ -89,7 +90,7 @@ export default function SitterProfile() {
     setBusy(true); setError(null);
     const first = name.trim().split(/\s+/)[0];
     const account = { name: name.trim(), phone: phone.trim(), email: user!.email ?? '', address: address.trim(), neighborhood, updatedAt: serverTimestamp() };
-    const card = { firstName: first, age, phone: phone.trim(), channel, maxWalkMinutes: maxWalk, minRateCents: minRate * 100, days, languages, updatedAt: serverTimestamp() };
+    const card = { firstName: first, age, phone: phone.trim(), channel, maxWalkMinutes: maxWalk, minRateCents: minRate * 100, days, languages, times, updatedAt: serverTimestamp() };
     try {
       const pRef = doc(db, 'parents', user!.uid);
       if ((await getDoc(pRef)).exists()) await updateDoc(pRef, account); else await setDoc(pRef, account);
@@ -183,6 +184,8 @@ export default function SitterProfile() {
 
       <Section title="Languages">
         <Card>
+          <MultiChoice label="Which times of day can you babysit?" options={TIME_OPTIONS} value={times} onChange={ch(setTimes)} />
+          <Text style={st.small}>{times.length ? `You get jobs in the ${times.join(', ')}.` : 'None picked: you get jobs at any time of day.'}</Text>
           <MultiChoice label="Which languages do you speak?" options={LANGUAGE_OPTIONS} value={languages} onChange={ch(setLanguages)} />
           <Text style={st.small}>{languages.length ? `You speak ${languages.join(' and ')}.` : 'Pick one or both.'}</Text>
         </Card>

@@ -12,17 +12,20 @@ import { errorText, useSession } from '@/lib/session';
 import { AlertsBox } from '@/ui/alerts';
 import { BookingCard, OfferCard } from '@/ui/cards';
 import { TestBanner } from '@/ui/test-banner';
+import { FinishedToReview } from '@/ui/reviews';
+import { StatusNotice } from '@/ui/trust';
 import { Avatar, Button, Card, ErrorText, H2, ListGroup, ListRow, Loading, P, Pill, Progress, Row, Screen, Section } from '@/ui/kit';
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
-interface Sitter { id: string; firstName: string; age: number; status: string; channel: string; maxWalkMinutes: number; minRateCents: number }
-interface Offer { id: string; sitterName: string; walkMinutes: number; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; ages?: Ages; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
+interface Sitter { id: string; firstName: string; age: number; status: string; channel: string; maxWalkMinutes: number; minRateCents: number; reviewNote?: string; rating?: { avg: number; count: number } }
+interface Offer { id: string; sitterName: string; walkMinutes: number; familyRating?: { avg: number; count: number }; summary: { dateLabel: string; date: string; startTime: string; hours: number; kids: number; ages?: Ages; area: string; sitterPerHourCents: number; sitterTotalCents: number; code: string; rateCents?: number; feeMode?: string; isFreeBooking?: boolean } }
 interface Job { id: string; date: string; startTime: string; hours: number; status: string; sitterName: string; familyName: string; sitterTotalCents: number; address?: string; startAt: { toMillis(): number }; doneBySitter?: boolean; problem?: unknown; sitterChannel?: string }
 interface Payouts { accountId?: string; ready?: boolean }
 
 const STATUS: Record<string, { text: string; tone: 'ok' | 'lamp' | 'bad' | 'muted' }> = {
   pending: { text: 'Waiting for approval', tone: 'lamp' }, approved: { text: 'Getting jobs', tone: 'ok' },
-  paused: { text: 'Paused', tone: 'muted' }, blocked: { text: 'Not approved', tone: 'bad' },
+  paused: { text: 'Paused', tone: 'muted' }, blocked: { text: 'Not approved', tone: 'bad' }, rejected: { text: 'Not approved', tone: 'bad' },
+  needs_info: { text: 'More info needed', tone: 'lamp' }, suspended: { text: 'On hold', tone: 'bad' },
 };
 const CHANNEL: Record<string, string> = { text: 'Texts', call: 'Phone calls', app: 'App' };
 
@@ -87,6 +90,10 @@ export default function ParentHome() {
     <Screen home title="My daughters" subtitle="Jobs nearby, at the pay you choose.">
       <AlertsBox uid={user.uid} />
       <ErrorText text={error} />
+      {sitters.filter((x) => ['needs_info', 'rejected', 'blocked', 'suspended'].includes(x.status)).map((x) => (
+        <StatusNotice key={x.id} status={x.status} note={x.reviewNote} who={x.firstName} fixTitle={`Update ${x.firstName}’s details`}
+          onFix={x.status === 'suspended' ? undefined : () => router.push({ pathname: '/parent/daughter', params: { id: x.id } })} />
+      ))}
 
       {offers.length > 0 && (
         <Section title="New job offers" right={<Pill text={`${offers.length} waiting`} tone="lamp" dot />}>
@@ -94,7 +101,7 @@ export default function ParentHome() {
             <OfferCard key={o.id} eyebrow={`For ${o.sitterName}`}
               when={`${dateLabel(o.summary.date)} · ${timeLabel(o.summary.startTime)}`}
               area={o.summary.area} where={`${o.summary.hours} hours · ${kidsLabel(o.summary.kids, o.summary.ages)}`}
-              pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes} note={feeNote(o.summary, 'her')}>
+              pay={dollars(o.summary.sitterPerHourCents)} total={dollars(o.summary.sitterTotalCents)} walk={o.walkMinutes} note={feeNote(o.summary, 'her')} familyRating={o.familyRating}>
               <View style={{ flex: 2, minWidth: 160 }}><Button title={`Accept for ${o.sitterName}`} onPress={() => respond(o.id, true)} busy={busy === o.id + 'true'} /></View>
               <View style={{ flex: 1, minWidth: 90 }}><Button kind="ghost" title="Skip" onPress={() => respond(o.id, false)} busy={busy === o.id + 'false'} /></View>
             </OfferCard>
@@ -121,6 +128,8 @@ export default function ParentHome() {
         </Section>
       )}
 
+      <FinishedToReview uid={user.uid} />
+
       <Section title="Daughters">
         {sitters.length === 0 && (
           <View style={st.empty}>
@@ -144,6 +153,7 @@ export default function ParentHome() {
                   <Text style={st.tag}>{CHANNEL[s.channel]}</Text>
                   <Text style={st.tag}>Up to {s.maxWalkMinutes} min walk</Text>
                   <Text style={st.tag}>From {dollars(s.minRateCents)}/hour</Text>
+                  {s.rating?.count ? <Text style={[st.tag, { color: colors.honeyInk }]}>★ {s.rating.avg.toFixed(1)} ({s.rating.count})</Text> : null}
                 </View>
               </View>
               <Text style={st.chev}>›</Text>
@@ -177,6 +187,7 @@ export default function ParentHome() {
       <Section title="Account settings">
         <ListGroup>
           <ListRow title="Your details" subtitle="Name, phone and address" onPress={() => router.push('/parent/profile')} />
+          <ListRow title="Help & support" subtitle="Report a problem, a safety concern, or ask a question" onPress={() => router.push('/help')} />
           <ListRow title="Delete account" subtitle="Remove your account and details" onPress={() => router.push('/delete-account')} />
           <ListRow title="Sign out" danger last onPress={() => logOut().then(() => router.replace('/'))} />
         </ListGroup>

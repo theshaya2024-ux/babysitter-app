@@ -1,14 +1,17 @@
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { ref, uploadBytes } from 'firebase/storage';
 import { useEffect, useState } from 'react';
 
-import { db, storage } from '@/lib/firebase';
+import { db, functions, storage } from '@/lib/firebase';
+import { cleanCode, forgetRef, rememberedRef } from '@/lib/referral';
 import { NEIGHBORHOOD_GROUPS, NEIGHBORHOOD_NAMES } from '@/lib/format';
 import { useTestMode } from '@/lib/config';
 import { errorText, useSession } from '@/lib/session';
 import { Button, Card, ErrorText, Field, H2, Loading, P, Pill, Row, Screen, Select } from '@/ui/kit';
+import { ID_CHECK_NOTE } from '@/ui/trust';
 
 type Who = 'husband' | 'wife';
 
@@ -29,6 +32,8 @@ export default function FamilyProfile() {
   const [uploading, setUploading] = useState<Who | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [referredBy, setReferredBy] = useState<string | null>(null);
+  const [invite, setInvite] = useState(rememberedRef);
 
   useEffect(() => {
     if (!user) return;
@@ -38,6 +43,7 @@ export default function FamilyProfile() {
         setExists(true); setStatus(d.status); setFamilyName(d.familyName ?? ''); setHusband(d.husbandName ?? '');
         setWife(d.wifeName ?? ''); setPhone(d.phone ?? ''); setAddress(d.address ?? '');
         setNeighborhood(d.neighborhood ?? NEIGHBORHOOD_NAMES[0]); setIds(d.idsUploaded ?? { husband: false, wife: false });
+        setReferredBy(d.referredBy ?? null);
       }
       setLoaded(true);
     }).catch((e) => { setError(errorText(e)); setLoaded(true); });
@@ -45,7 +51,7 @@ export default function FamilyProfile() {
 
   if (!user) return <Screen><P>Please sign in.</P></Screen>;
   if (!loaded) return <Screen><Loading /></Screen>;
-  const locked = status === 'verified';
+  const locked = status === 'verified' || status === 'suspended';
 
   function fields() {
     return {
@@ -89,8 +95,14 @@ export default function FamilyProfile() {
     setBusy(true);
     try {
       await ensureDoc();
-      const nextStatus = test ? status : status === 'incomplete' || status === 'rejected' ? 'pending' : status;
+      const nextStatus = test ? status : ['incomplete', 'rejected', 'needs_info'].includes(status) ? 'pending' : status;
       await updateDoc(doc(db, 'families', user!.uid), { ...f, idsUploaded: ids, status: nextStatus, updatedAt: serverTimestamp() });
+      // A friend's invite code (typed here, or remembered from their invite link).
+      const code = cleanCode(invite);
+      if (code && !referredBy) {
+        try { await httpsCallable(functions, 'applyReferral')({ code }); forgetRef(); }
+        catch (e) { setError(`Your details were saved, but the invite code didn’t work: ${errorText(e)}`); setInvite(''); forgetRef(); return; }
+      }
       router.replace('/family');
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
@@ -107,7 +119,7 @@ export default function FamilyProfile() {
 
       {!test && <>
       <H2>IDs for the girls’ safety</H2>
-      <P muted>A photo of a driver’s license or passport for each of you. Only the Babysitkinder.com admin sees them. Babysitters only see a “Verified” badge.</P>
+      <P muted>A photo of a driver’s license or passport for each of you. Only the Babysitkinder.com admin sees them. Babysitters only see a “Verified” badge. {ID_CHECK_NOTE}</P>
       {(['husband', 'wife'] as Who[]).map((who) => (
         <Card key={who} tone={ids[who] ? 'ok' : undefined}>
           <Row>
@@ -118,6 +130,11 @@ export default function FamilyProfile() {
         </Card>
       ))}
       </>}
+
+      {!referredBy && !locked && (
+        <Field label="Invite code from a friend (optional)" value={invite} onChangeText={(v) => setInvite(cleanCode(v))} autoCapitalize="characters"
+          hint="When you’re approved and finish your first booking, you both get a booking with no transaction fee." />
+      )}
 
       <ErrorText text={error} />
       <Button title={status === 'verified' || test ? 'Save' : 'Send for checking'} onPress={save} busy={busy} />

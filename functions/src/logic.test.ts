@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { quote, PriceError } from "./pricing";
-import { findMatches, dayOfWeek, SitterForMatch } from "./matching";
+import { findMatches, dayOfWeek, overlaps, partsOf, SitterForMatch } from "./matching";
 import { walkingMinutes, NEIGHBORHOODS } from "./geo";
 import { parseReply, normalizePhone, sign, keyMatches, offerMessage, kidsLabel } from "./gateway";
 import { localToDate, timeLabel, dateLabel } from "./time";
@@ -151,4 +151,23 @@ test("gateway: 3 means finished", async () => {
   const g = await import("./gateway");
   assert.equal(g.parseReply("3").action, "done");
   assert.equal(g.parseReply("Done!").action, "done");
+});
+
+test("parts of the day and time-of-day availability", () => {
+  assert.deepEqual(partsOf("09:00", 2), ["morning"]);
+  assert.deepEqual(partsOf("11:00", 3), ["morning", "afternoon"]);
+  assert.deepEqual(partsOf("19:30", 3), ["evening"]);
+  assert.deepEqual(partsOf("15:00", 4), ["afternoon", "evening"]);
+  const base: SitterForMatch = { id: "a", parentId: "p", status: "approved", location: { lat: 40.634, lng: -73.994 }, maxWalkMinutes: 20, minRateCents: 0, days: [], channel: "app" };
+  const job = { location: { lat: 40.634, lng: -73.994 }, sitterPerHourCents: 1500, day: 2 };
+  assert.equal(findMatches({ ...job, parts: ["evening"] }, [{ ...base, times: ["evening"] }]).length, 1);
+  assert.equal(findMatches({ ...job, parts: ["afternoon", "evening"] }, [{ ...base, times: ["evening"] }]).length, 0);
+  assert.equal(findMatches({ ...job, parts: ["morning"] }, [{ ...base, times: [] }]).length, 1, "no times chosen = any time");
+});
+
+test("overlapping jobs", () => {
+  const h = 3600e3;
+  assert.equal(overlaps(0, 3 * h, 2 * h, 5 * h), true);
+  assert.equal(overlaps(0, 2 * h, 3 * h, 5 * h), false, "an hour apart is fine");
+  assert.equal(overlaps(0, 2 * h, 2 * h + 10 * 60e3, 4 * h), true, "10 minutes is too tight to walk over");
 });

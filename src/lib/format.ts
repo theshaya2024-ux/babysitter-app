@@ -51,6 +51,10 @@ export function startTimes(): { value: string; label: string }[] {
 }
 
 /** Languages a babysitter can choose (the database only accepts these). */
+/** Parts of the day a babysitter can work. None chosen = any time. */
+export const TIME_OPTIONS = [
+  { value: 'morning', label: 'Mornings (before 12)' }, { value: 'afternoon', label: 'Afternoons (12 – 5)' }, { value: 'evening', label: 'Evenings (after 5)' },
+];
 export const LANGUAGES = ['English', 'Yiddish'] as const;
 export const LANGUAGE_OPTIONS = LANGUAGES.map((l) => ({ value: l as string, label: l }));
 
